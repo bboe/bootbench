@@ -263,14 +263,15 @@ class Cpu:
         at_block: bool = False,
         code: Iterable[tuple[int, int]] = (),
         count: int = 0,
+        exits: Iterable[int] = (),
         seconds: float = 0,
         taken: int | None = None,
     ) -> emu.Outcome:
         """Run from `begin` to `until`, as `emu.run` does. A fault is an outcome like any other.
 
         With `at_block`, the end of `seconds` stops it where a block starts, and the
-        outcome is `cut`: a caller that runs in slices goes on from its `resume`. Bit 0 of
-        `begin` starts the run in Thumb.
+        outcome is `cut`: a caller that runs in slices goes on from its `resume`. `exits`
+        are more addresses to stop at. Bit 0 of `begin` starts the run in Thumb.
         """
         emu.check_seconds(seconds)
         if self.hooked:
@@ -282,7 +283,7 @@ class Cpu:
             stop.clear()
         try:
             request = None if stop is None else stop.request
-            outcome = emu.run(self.uc, begin, until, seconds, count, code, request, taken)
+            outcome = emu.run(self.uc, begin, until, seconds, count, code, request, exits, taken)
             # The stop can be asked for just as the run ends for another reason.
             cut = outcome.stopped and stop is not None and stop.asked_for
             outcome = outcome._replace(cut=cut)

@@ -62,6 +62,7 @@ While a register is answered, `pc` reads as the start of the block of code that 
 - `code` is the `(start, size)` ranges to look in for branches to themselves, where the run ends.
 - `taken` is an address where a hook gives the CPU to other code. A branch to itself there does not
   end the run.
+- `exits` is more addresses to stop at.
 - `at_block=True` stops at the end of `seconds` exactly where a block starts.
 
 Bit 0 of `begin` starts the run in Thumb, as for a `bx`.
@@ -114,7 +115,7 @@ exceptions, a GICv2 and the virtual timer, at the addresses that its device tree
 
 The kernel runs in slices, on the machine's loop:
 
-- `cpu.run` with `at_block=True`, for `kernel.slice` seconds.
+- `cpu.run` with `at_block=True` and `exits=kernel.exits`, for `kernel.slice` seconds.
 - `kernel.deliver(trap)`, from `on_exception`, takes an exception into the kernel's vectors.
 - `kernel.resume(idle)`, after each slice, is False when the kernel cannot go on. `idle` is whether
   the slice ended early.

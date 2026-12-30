@@ -65,7 +65,9 @@ def test_run_ends_at_a_stop_inside_code_that_ran_before():
     uc = make_cpu(*LOOP)
     emu.run(uc, 0x1000, emu.NOWHERE, 0, 30, CODE)
     emu.run(uc, 0x1000, emu.NOWHERE, 0.05, 0, CODE)
-    assert emu.run(uc, 0x1000, 0x1008, 5, 0, CODE).end is emu.End.REACHED
+    assert emu.run(uc, 0x1000, 0x1008, 5, 0, CODE).reached
+    outcome = emu.run(uc, 0x1000, emu.NOWHERE, 5, 0, CODE, exits=[0x1008])
+    assert (outcome.stopped, outcome.pc) == (True, 0x1008)
 
 
 def test_run_ends_at_a_thumb_park():
@@ -81,6 +83,14 @@ def test_run_ends_at_an_arm64_park():
     outcome = emu.run(uc, 0x1000, emu.NOWHERE, 5, 0, CODE)
     assert (outcome.end, str(outcome)) == (emu.End.PARKED, "parked at 0x1004: a branch to itself")
     assert uc.reg_read(A64.UC_ARM64_REG_X0) == 1
+
+
+def test_run_ends_at_an_extra_exit():
+    uc = make_cpu(*LOOP)
+    outcome = emu.run(uc, 0x1000, emu.NOWHERE, 5, 0, CODE, exits=[0x1004])
+    assert (outcome.end, outcome.pc) == (emu.End.STOPPED, 0x1004)
+    assert str(outcome).endswith("by a hook or at a wfi nothing wakes")
+    assert uc.reg_read(A.UC_ARM_REG_PC) == 0x1004
 
 
 def test_run_ends_at_bytes_that_park_in_the_other_instruction_set():

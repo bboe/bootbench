@@ -1,7 +1,8 @@
 """What a kernel needs to run on Unicorn, whichever CPU it runs on.
 
 A kernel runs in slices. Between two of them its devices do their work, the timer
-raises its IRQ when due, and a pending IRQ is taken unless the kernel masks it.
+raises its IRQ when due, and a pending IRQ is taken, or waits for the kernel to
+unmask it.
 """
 
 import abc
@@ -109,6 +110,8 @@ class Kernel(abc.ABC):
         attach(cpu_interface, gic.SIZE, self.gic.cpu_interface)
         # Ends a slice where a block starts.
         self.stop = cpu.block_stop
+        # Where the kernel can unmask IRQs, by virtual address, while an IRQ waits.
+        self.exits: frozenset[int] = frozenset()
         self.irqs = 0
         # Whether the run ended at the board's reset.
         self.reset = False
@@ -135,14 +138,15 @@ class Kernel(abc.ABC):
 
         `idle` says the kernel stopped before its slice ended, at a `wfi`. Then,
         with no IRQ pending, the counter jumps to the timer's compare value. An
-        IRQ that finds I masked waits for the end of a slice that leaves it clear.
+        IRQ that finds I masked waits for the kernel to unmask it, as on the
+        core: each place that can unmask it is an exit until the IRQ is taken.
         """
         self.log.poll()
         if self.reset:
             return False
         self.devices.tick()
         self.gic.latch()
-        if self.gic.waiting() or self.stop.asked_for:
+        if self.exceptions.pc() in self.exits or self.gic.waiting() or self.stop.asked_for:
             idle = False
         if idle:
             if not self.timer.armed():
@@ -153,9 +157,16 @@ class Kernel(abc.ABC):
             self.gic.pend(self.timer_irq)
         else:
             self.gic.drive(self.timer_irq, False)
-        if self.gic.signals() and not self.exceptions.masked():
-            self.exceptions.take_irq()
-            self.irqs += 1
+        armed: frozenset[int] = frozenset()
+        if self.gic.signals():
+            if self.exceptions.masked():
+                armed = self.unmask_exits()
+            else:
+                self.exceptions.take_irq()
+                self.irqs += 1
+        # A run that begins at an exit ends there at once: an unmask that left I
+        # set is run past.
+        self.exits = armed - {self.exceptions.pc()}
         return True
 
     def signal(self, irq: int, level: bool) -> None:
@@ -166,6 +177,10 @@ class Kernel(abc.ABC):
         self.gic.drive(irq, level)
         if level:
             self.stop.request()
+
+    @abc.abstractmethod
+    def unmask_exits(self) -> frozenset[int]:
+        """The virtual address past each instruction that can unmask IRQs."""
 
     def wire_devices(self, wire: Wire) -> None:
         """Have the machine put the devices that the kernel's tree names on this core."""

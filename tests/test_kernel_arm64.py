@@ -78,7 +78,7 @@ def run(kernel, begin):
     deadline = emu.Deadline(5)
     while not deadline.over():
         started = time.monotonic()
-        kernel.cpu.run(begin, 0, at_block=True, seconds=SLICE)
+        kernel.cpu.run(begin, 0, at_block=True, exits=kernel.exits, seconds=SLICE)
         if not kernel.resume(time.monotonic() - started < SLICE):
             return
         begin = kernel.exceptions.pc()
@@ -90,7 +90,7 @@ def test_a_kernel_with_no_timer_armed_cannot_go_on_from_idle(capsys):
     assert "KERNEL| idle with no timer armed" in capsys.readouterr().out
 
 
-def test_a_timer_interrupt_is_taken_once_the_kernel_unmasks_it():
+def test_a_timer_interrupt_is_taken_where_the_kernel_unmasks_it():
     kernel = make_kernel()
     run(kernel, HIGH64 + START)
     assert kernel.reset
@@ -110,6 +110,14 @@ def test_a_timer_that_is_no_longer_due_leaves_no_interrupt_pending():
     kernel.gic.pend(TIMER_IRQ)
     kernel.resume(idle=False)
     assert kernel.gic.pending == []
+
+
+def test_an_image_with_no_header_has_no_exits(capsys):
+    cpu = make_cpu64()
+    cpu.mem_write(TREE, make_tree())
+    kernel = model(cpu)
+    assert kernel.unmask_exits() == frozenset()
+    assert "no arm64 Image header with a size" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize(("rate", "expected"), [(None, 62_500_000), (RATE, RATE)])

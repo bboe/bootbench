@@ -214,17 +214,19 @@ def run(
     count: int,
     code: Iterable[tuple[int, int]],
     stop: Callable[[], None] | None = None,
+    exits: Iterable[int] = (),
     taken: int | None = None,
 ) -> Outcome:
     """Run from `begin` to `until`; return why the run ended, or raise Unicorn's error.
 
     `code` is `(address, length)` ranges to find parking instructions in. `stop`
     is what the timer calls in place of `emu_stop`, for a caller that runs on
-    after the stop: see `blockstop.BlockStop`. `taken` is an address where a
-    hook gives the CPU to other code, so a branch to itself there does not end the run.
+    after the stop: see `blockstop.BlockStop`. `exits` are more addresses to
+    stop at, as `kernel.Kernel.exits` are. `taken` is an address where a hook gives the
+    CPU to other code, so a branch to itself there does not end the run.
     """
     parks = _find_parks(uc, code) - {taken}
-    stops = parks | {until}
+    stops = parks | {until} | set(exits)
     uc.ctl_exits_enabled(True)
     # Unicorn checks for an exit when it translates a block, so a block translated
     # while the exit was not set runs past it.
