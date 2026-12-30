@@ -20,3 +20,6 @@ uvx pre-commit run --all-files
 ## Working on it
 
 - Comments carry what was learned about Unicorn. Move them with the code.
+- A hook on every instruction, or on every memory access, makes a run many times slower. Hook the
+  addresses that matter.
+- Run one emulation at a time when a result depends on timing.

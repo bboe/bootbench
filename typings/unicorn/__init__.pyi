@@ -1,0 +1,9 @@
+"""The part of Unicorn that bootbench uses, since its own annotations leave types out."""
+
+from typing import Any
+
+class Uc:
+    def emu_start(self, begin: int, until: int, timeout: int = 0, count: int = 0) -> None: ...
+    def emu_stop(self) -> None: ...
+    # An `int` for every register but the vector and coprocessor ones, whose value is a tuple.
+    def reg_read(self, reg_id: int, aux: Any = None) -> Any: ...

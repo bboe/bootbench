@@ -29,6 +29,7 @@ is a fault of Unicorn 2.1.4, and [`vendor/unicorn`](vendor/unicorn/README.md) ha
 
 ## Limits
 
+- One core runs at a time.
 - Nothing keeps real time, so a run cannot confirm a timing.
 - The caches and EL2 are not modeled.
 - It is no sandbox. Do not run firmware that you expect to attack your computer.
