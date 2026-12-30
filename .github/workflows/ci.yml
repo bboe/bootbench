@@ -26,6 +26,9 @@ jobs:
       - run: uv sync --locked
       - run: uv run pyright
       - run: uv run pytest --cov
+      # The build in `vendor/unicorn` fixes the JIT of an arm64 host, which macOS's runner is.
+      - if: runner.os == 'macOS'
+        run: uv run --with ./vendor/unicorn pytest
     strategy:
       fail-fast: false
       matrix:

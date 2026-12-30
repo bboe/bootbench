@@ -24,6 +24,9 @@ cd bootbench
 uv run pytest
 ```
 
+On a computer with an arm64 CPU, some 32-bit NEON code ends the whole program with `SIGILL`. That
+is a fault of Unicorn 2.1.4, and [`vendor/unicorn`](vendor/unicorn/README.md) has a build without it.
+
 ## Limits
 
 - Nothing keeps real time, so a run cannot confirm a timing.

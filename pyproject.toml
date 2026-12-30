@@ -53,13 +53,15 @@ line-length = 100
 
 [tool.ruff.lint]
 select = ["ANN", "B", "C4", "C90", "E", "F", "I", "PIE", "SIM", "UP", "W"]
-ignore = ["E501"]
+# A register model's callbacks and the values Unicorn hands over are Any by nature.
+ignore = ["ANN401", "E501"]
 
 [tool.ruff.lint.mccabe]
 max-complexity = 12
 
 [tool.ruff.lint.per-file-ignores]
 "tests/*" = ["ANN"]
+"vendor/*" = ["ANN"]
 
 [tool.uv.build-backend]
 module-name = "bootbench"

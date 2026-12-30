@@ -1,0 +1,35 @@
+--- a/src/qemu/tcg/aarch64/tcg-target.inc.c
++++ b/src/qemu/tcg/aarch64/tcg-target.inc.c
+@@ -771,6 +771,10 @@
+ static void tcg_out_insn_3614(TCGContext *s, AArch64Insn insn, bool q,
+                               TCGReg rd, TCGReg rn, unsigned immhb)
+ {
++    /* One 64-bit lane in a 64-bit vector has no vector encoding: use the scalar one. */
++    if (!q && immhb >= 64) {
++        insn |= 0x50000000;
++    }
+     tcg_out32(s, insn | q << 30 | immhb << 16
+               | (rn & 0x1f) << 5 | (rd & 0x1f));
+ }
+@@ -778,6 +782,10 @@
+ static void tcg_out_insn_3616(TCGContext *s, AArch64Insn insn, bool q,
+                               unsigned size, TCGReg rd, TCGReg rn, TCGReg rm)
+ {
++    /* One 64-bit lane in a 64-bit vector has no vector encoding: use the scalar one. */
++    if (!q && size == 3) {
++        insn |= 0x50000000;
++    }
+     tcg_out32(s, insn | q << 30 | (size << 22) | (rm & 0x1f) << 16
+               | (rn & 0x1f) << 5 | (rd & 0x1f));
+ }
+@@ -785,6 +793,10 @@
+ static void tcg_out_insn_3617(TCGContext *s, AArch64Insn insn, bool q,
+                               unsigned size, TCGReg rd, TCGReg rn)
+ {
++    /* One 64-bit lane in a 64-bit vector has no vector encoding: use the scalar one. */
++    if (!q && size == 3) {
++        insn |= 0x50000000;
++    }
+     tcg_out32(s, insn | q << 30 | (size << 22)
+               | (rn & 0x1f) << 5 | (rd & 0x1f));
+ }
