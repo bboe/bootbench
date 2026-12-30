@@ -4,6 +4,7 @@ A machine is a module that knows a board. It builds its CPUs through the `Emulat
 it is given, and needs to import nothing of this package: it goes by the names here alone.
 """
 
+import ctypes
 import functools
 from collections.abc import Callable, Collection, Iterable
 
@@ -109,6 +110,8 @@ class Cpu:
         self.uc = uc = unicorn.Uc(ARCHITECTURES[arch], unicorn.UC_MODE_ARM)
         uc.ctl_set_cpu_model(MODELS[arch, model])
         self.probes = Probes(uc)
+        # What `share_memory` made, which must outlive the mappings.
+        self.shared: list[ctypes.Array[ctypes.c_char]] = []
         # Stays None on a part that has no such reset.
         self.warm_reset: WarmReset | None = None
         self.wide_moves: WideMoves | None = None
@@ -319,6 +322,16 @@ class Cpu:
         outcome = outcome._replace(resume=outcome.pc | (1 if thumb else 0))
         self.note(outcome)
         return outcome
+
+    def share_memory(self, other: "Cpu", region: tuple[int, int], sources: Iterable["Cpu"]) -> None:
+        """Map `region` here and in `other`, which maps it already, on the same host memory.
+
+        It holds what each of `sources` does there, each laid over the one before.
+        """
+        whole_pages(*region)
+        block = ram.share([cpu.uc for cpu in sources], other.uc, self.uc, region)
+        self.shared.append(block)
+        other.shared.append(block)
 
     def stop(self) -> None:
         """End the run, from anything it calls."""

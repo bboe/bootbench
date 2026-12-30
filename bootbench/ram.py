@@ -67,3 +67,28 @@ def map_ram(uc: unicorn.Uc, start: int, size: int, below: unicorn.Uc | None = No
     uc.mem_map_ptr(start, size, unicorn.UC_PROT_ALL, pointer)
     kept = _shared_ram(uc) | {region: shared}
     uc.shared_ram = kept  # pyright: ignore[reportAttributeAccessIssue]
+
+
+def share(
+    sources: Iterable[unicorn.Uc], other: unicorn.Uc, uc: unicorn.Uc, region: Region
+) -> ctypes.Array[ctypes.c_char]:
+    """Map `region` in `other` and `uc` onto one block of host memory, filled from `sources`.
+
+    Each source's bytes are laid over the one before.
+
+    `other` maps it already, and gives it up for the shared block. Return the block,
+    which must outlive both mappings.
+    """
+    start, size = region
+    block = (ctypes.c_char * size)()
+    base = ctypes.addressof(block)
+    for source in sources:
+        for begin, end, _ in source.mem_regions():
+            lo, hi = max(begin, start), min(end + 1, start + size)
+            for at in range(lo, hi, COPY):
+                data = bytes(source.mem_read(at, min(COPY, hi - at)))
+                ctypes.memmove(base + at - start, data, len(data))
+    other.mem_unmap(start, size)
+    other.mem_map_ptr(start, size, unicorn.UC_PROT_ALL, base)
+    uc.mem_map_ptr(start, size, unicorn.UC_PROT_ALL, base)
+    return block

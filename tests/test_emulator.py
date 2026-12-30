@@ -175,6 +175,23 @@ def test_a_run_that_reaches_its_end_as_the_stop_comes_is_not_cut():
     assert not outcome.cut
 
 
+def test_a_shared_region_holds_what_its_sources_did():
+    region, second_page = (AT, 0x2000), AT + 0x1000
+    first, second, other, cpu = (Cpu("arm") for _ in range(4))
+    for each in (first, other):
+        each.mem_map(*region)
+        each.mem_write(AT, b"lost")
+    first.mem_write(second_page, b"1st.")
+    second.mem_map(AT, 0x1000)
+    second.mem_write(AT, b"2nd.")
+    cpu.share_memory(other, region, [first, second])
+    for each in (cpu, other):
+        assert each.mem_read(AT, 4) == b"2nd."
+        assert each.mem_read(second_page, 4) == b"1st."
+    cpu.mem_write(AT, b"both")
+    assert other.mem_read(AT, 4) == b"both"
+
+
 def test_an_access_to_memory_that_is_not_there_is_a_lookup_error():
     cpu = Cpu("arm")
     with pytest.raises(Unmapped):
@@ -259,6 +276,7 @@ def test_rom_runs():
         (lambda: Cpu("arm").write("x0", 1), "no register x0: r0, "),
         (lambda: Cpu("arm").mem_map(AT + 1, 0x1000), "0x1000 bytes at 0x1001: not whole pages"),
         (lambda: Cpu("arm").map_ram(AT, 0x10), "0x10 bytes at 0x1000: not whole pages"),
+        (lambda: Cpu("arm").share_memory(Cpu("arm"), (AT, 0x800), []), "not whole pages"),
         (lambda: make_cpu().map_ram(0, 0x2000), "0x2000 bytes at 0x0: 0x1000-0x1fff is mapped"),
         (lambda: Cpu("arm", features=["el1"]), "no CPU feature el1 for arm: gicv3, "),
         (lambda: Cpu("arm64", features=["rmr"]), "no CPU feature rmr for arm64: el1"),

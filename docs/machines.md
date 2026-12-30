@@ -37,6 +37,7 @@ boots Linux.
 | `map_rom(start, data)` | maps data that a write leaves as it is, with zeros up to a whole page. Code runs from it |
 | `map_missing(whom, when)` | maps each page that nothing maps when it is reached, if `when()` says so. It reads 0, and is reported as reached by `whom` |
 | `copy_memory(below, regions)` | copies what this CPU and `below` both map of each `(start, size)` |
+| `share_memory(other, region, sources)` | maps `region` here and in `other`, which maps it already, on one memory. It holds what the CPUs in `sources` do there, the last one on top |
 | `mem_read(address, size)`, `mem_write(address, data)` | read and write it. They raise a `LookupError` where nothing is mapped |
 | `ctl_remove_cache(address, end)` | drops the translation of code that a write has replaced |
 
