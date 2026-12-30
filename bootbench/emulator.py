@@ -4,13 +4,14 @@ A machine is a module that knows a board. It builds its CPUs through the `Emulat
 it is given, and needs to import nothing of this package: it goes by the names here alone.
 """
 
+import functools
 from collections.abc import Callable, Collection, Iterable
 
 import unicorn
 import unicorn.arm64_const as A64
 import unicorn.arm_const as A
 
-from . import cp15, emu, ram
+from . import blockstop, cp15, emu, ram
 from .cpu import EXCP_SMC, EXCP_UDEF, THUMB, WarmReset, WideMoves, gicv3_cpu_interface
 from .el3 import El3
 from .probes import Probes
@@ -136,6 +137,10 @@ class Cpu:
             raise ValueError(f"no register {name}: {known}")
         return register
 
+    @functools.cached_property
+    def block_stop(self) -> blockstop.BlockStop:
+        return blockstop.BlockStop(self.uc)
+
     def copy_memory(self, below: "Cpu", regions: Iterable[tuple[int, int]]) -> None:
         """Take what `below` holds in each `(start, size)` region that both map."""
         ram.copy(below.uc, self.uc, regions)
@@ -243,6 +248,7 @@ class Cpu:
         begin: int,
         until: int | None = None,
         *,
+        at_block: bool = False,
         code: Iterable[tuple[int, int]] = (),
         count: int = 0,
         seconds: float = 0,
@@ -250,15 +256,24 @@ class Cpu:
     ) -> emu.Outcome:
         """Run from `begin` to `until`, as `emu.run` does. A fault is an outcome like any other.
 
-        Bit 0 of `begin` starts the run in Thumb.
+        With `at_block`, the end of `seconds` stops it where a block starts, and the
+        outcome is `cut`: a caller that runs in slices goes on from its `resume`. Bit 0 of
+        `begin` starts the run in Thumb.
         """
         emu.check_seconds(seconds)
         if self.hooked:
             self.uc.ctl_flush_tb()
             self.hooked = False
         until = self.nowhere if until is None else until
+        stop = self.block_stop if at_block else None
+        if stop is not None:
+            stop.clear()
         try:
-            outcome = emu.run(self.uc, begin, until, seconds, count, code, taken)
+            request = None if stop is None else stop.request
+            outcome = emu.run(self.uc, begin, until, seconds, count, code, request, taken)
+            # The stop can be asked for just as the run ends for another reason.
+            cut = outcome.stopped and stop is not None and stop.asked_for
+            outcome = outcome._replace(cut=cut)
         except (unicorn.UcError, Unmapped) as e:
             outcome = emu.Outcome(emu.End.FAULTED, self.read("pc"), f"UcError {e}")
         thumb = "cpsr" in self.names and self.read("cpsr") & THUMB
@@ -315,6 +330,10 @@ class Emulator:
             self.first(cpu.probes)
         self.started = True
         return cpu
+
+    def deadline(self, seconds: float) -> emu.Deadline:
+        """A budget of wall clock from now, to spend in slices. 0 is no limit."""
+        return emu.Deadline(seconds)
 
 
 class Unmapped(LookupError):

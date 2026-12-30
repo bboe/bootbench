@@ -51,6 +51,7 @@ not run Cortex-M or big-endian code.
 
 | Unicorn alone | bootbench |
 | --- | --- |
+| cannot be stopped anywhere and run on exactly | stops where a block starts, so that a run goes on in slices |
 | has no EL3 | the registers and the calls that firmware such as TF-A's BL31 needs there |
 | has one CPU, which does not change its width | 32-bit and 64-bit CPUs that share memory and hand over to each other |
 | gives raw hooks | probes: who wrote there, what a call was given, the last instructions |

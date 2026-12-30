@@ -20,6 +20,31 @@ def uninterrupted(monkeypatch):
     monkeypatch.setattr(emu, "INTERRUPTED", threading.Event())
 
 
+@pytest.mark.parametrize("seconds", [-1, float("inf"), float("nan")])
+def test_a_budget_that_is_no_length_of_time_is_refused(seconds):
+    with pytest.raises(ValueError, match="seconds"):
+        emu.Deadline(seconds)
+
+
+def test_deadline_counts_down(monkeypatch):
+    now = [100.0]
+    monkeypatch.setattr(emu.time, "monotonic", lambda: now[0])
+    deadline = emu.Deadline(5)
+    now[0] = 103
+    assert deadline.left() == 2
+    assert (deadline.slice(1), deadline.slice(9)) == (1, 2)
+    assert not deadline.over()
+    now[0] = 106
+    assert deadline.over()
+    assert deadline.left() > 0  # a timeout of 0 would be none
+
+
+def test_deadline_of_zero_never_ends():
+    deadline = emu.Deadline(0)
+    assert not deadline.over()
+    assert (deadline.left(), deadline.slice(1)) == (0, 1)
+
+
 def test_run_collects_no_garbage_until_it_ends():
     uc, collects = make_cpu(*LOOP), []
     uc.hook_add(
@@ -121,3 +146,14 @@ def test_run_raises_unicorns_error_and_forgets_the_run():
         emu.run(uc, 0x1000, emu.NOWHERE, 5, 0, CODE)
     assert emu.CURRENT == []
     assert gc.isenabled()
+
+
+def test_run_stops_through_the_callers_own_stop():
+    uc, asked = make_cpu(*LOOP), []
+
+    def stop():
+        asked.append(1)
+        uc.emu_stop()
+
+    assert emu.run(uc, 0x1000, emu.NOWHERE, 0.05, 0, CODE, stop=stop).end is emu.End.STOPPED
+    assert asked == [1]

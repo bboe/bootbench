@@ -15,6 +15,7 @@ can change before version 1.0. [`examples/`](../examples/) has small machines, w
 | name | gives |
 | --- | --- |
 | `emulator.cpu(arch, *, model=None, features=())` | a CPU with nothing mapped. `arch` is `arm` or `arm64`. `model` is `cortex-a7`, `cortex-a57` or `max` |
+| `emulator.deadline(seconds)` | a budget of wall clock: what is `left()`, whether it is `over()`, and `slice(length)`, the next slice of it. 0 is no limit |
 | `emulator.interrupted` | whether the user pressed Ctrl-C |
 
 `features` names what the part has and Unicorn lacks:
@@ -61,12 +62,13 @@ While a register is answered, `pc` reads as the start of the block of code that 
 - `code` is the `(start, size)` ranges to look in for branches to themselves, where the run ends.
 - `taken` is an address where a hook gives the CPU to other code. A branch to itself there does not
   end the run.
+- `at_block=True` stops at the end of `seconds` exactly where a block starts.
 
 Bit 0 of `begin` starts the run in Thumb, as for a `bx`.
 
 What it returns prints as text, and has `pc`. It is `parked` at a branch to itself, `reached` for
-`until`, or `stopped` by the budget or a hook. Its `resume` is what to begin the next run at: `pc`,
-with bit 0 set in Thumb.
+`until`, or `stopped` by the budget or a hook. It is `cut` when a stop at a block ended it, so
+that a run from its `resume` goes on exactly. `resume` is `pc`, with bit 0 set in Thumb.
 
 A hook that is added while the CPU runs is not called in code that already ran, until the next run.
 
@@ -94,7 +96,7 @@ core's MIDR reads.
 | `__main__.py` | the command |
 | `emulator.py` | what a machine is given |
 | `protocols.py` | what the emulator asks of the objects a machine gives it |
-| `emu.py` | the run loop |
+| `emu.py`, `blockstop.py` | the run loop, and an exact stop |
 | `probes.py` | the debug probes |
 | `ram.py`, `window.py` | memory that CPUs share, and registers |
 | `cpu.py`, `cp15.py`, `sysregs.py` | what Unicorn's CPUs lack |

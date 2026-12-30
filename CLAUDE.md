@@ -27,4 +27,5 @@ uv run bootbench run --machine examples/hello.py
 - Comments carry what was learned about Unicorn. Move them with the code.
 - A hook on every instruction, or on every memory access, makes a run many times slower. Hook the
   addresses that matter, and answer registers through `map_registers`.
+- Hooks that change while a run is inside a hook disturb it. Change them between slices.
 - Run one emulation at a time when a result depends on timing.

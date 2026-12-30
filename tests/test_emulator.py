@@ -1,6 +1,7 @@
 import struct
 
 import pytest
+import unicorn
 
 from bootbench.emulator import Cpu, Emulator, Unmapped
 
@@ -120,25 +121,48 @@ def test_a_register_that_nothing_answers_reads_0():
     assert cpu.read("r1") == 0
 
 
+def test_a_run_in_slices_goes_on_from_where_a_block_starts():
+    # loop: add r0, r0, #1; cmp r0, r1; bne loop
+    cpu = make_cpu(0xE2800001, 0xE1500001, 0x1AFFFFFC)
+    cpu.write("r1", 0x4000000)
+    begin, cuts = AT, 0
+    while (outcome := cpu.run(begin, AT + 12, at_block=True, seconds=0.02)).cut:
+        assert (begin := cpu.read("pc")) == AT
+        cuts += 1
+    assert outcome.reached
+    assert cuts
+    assert cpu.read("r0") == 0x4000000
+
+
 def test_a_run_of_64_bit_code_ends_at_a_branch_to_itself():
     cpu = make_cpu(0xD2800020, 0x14000000, arch="arm64")  # mov x0, #1; b .
     assert str(cpu.run(AT, code=[(AT, 8)])) == "parked at 0x1004: a branch to itself"
     assert cpu.read("x0") == 1
 
 
-def test_a_run_of_thumb_code_goes_on_from_its_resume():
+@pytest.mark.parametrize("stop", [{"count": 3}, {"at_block": True, "seconds": 0.02}])
+def test_a_run_of_thumb_code_goes_on_from_its_resume(stop):
     cpu = Cpu("arm")
     cpu.mem_map(AT, 0x1000)
     cpu.mem_write(AT, struct.pack("<2H", 0x3001, 0xE7FD))  # loop: adds r0, #1; b loop
-    outcome = cpu.run(AT | 1, count=3)
+    outcome = cpu.run(AT | 1, **stop)
     before = cpu.read("r0")
+    # On a busy computer a slice can end before its first block.
     for _ in range(100):
         assert outcome.stopped
         assert outcome.resume == outcome.pc | 1
-        outcome = cpu.run(outcome.resume, count=3)
+        outcome = cpu.run(outcome.resume, **stop)
         if cpu.read("r0") > before:
             break
     assert cpu.read("r0") > before
+
+
+def test_a_run_that_reaches_its_end_as_the_stop_comes_is_not_cut():
+    cpu = make_cpu(0xE2800001)  # add r0, r0, #1
+    cpu.uc.hook_add(unicorn.UC_HOOK_CODE, lambda *_: cpu.block_stop.request())
+    outcome = cpu.run(AT, AT + 4, at_block=True)
+    assert outcome.reached
+    assert not outcome.cut
 
 
 def test_an_access_to_memory_that_is_not_there_is_a_lookup_error():

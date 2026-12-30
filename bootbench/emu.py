@@ -6,7 +6,8 @@ waited for its budget there would only spend time. Each such instruction in the
 code that a caller names is a Unicorn exit, which is checked when a block is
 translated, so it costs nothing per instruction. A run is never stopped and
 started again: Unicorn does not resume a run exactly. A stop can land just past a
-load or store with the PC still at it.
+load or store with the PC still at it. A kernel, which must be stopped for its
+timer, stops at a block's start instead, through `blockstop.BlockStop`.
 """
 
 import contextlib
@@ -82,6 +83,27 @@ class _Guard:
                 self.stop()
 
 
+class Deadline:
+    """A run's budget of wall clock, which a caller spends in slices. 0 is no limit."""
+
+    def __init__(self, seconds: float) -> None:
+        check_seconds(seconds)
+        self.seconds = seconds
+        self.end = time.monotonic() + seconds if seconds else None
+
+    def left(self) -> float:
+        # Never 0 or less: Unicorn reads the timeout as unsigned, so a negative one
+        # would never end.
+        return max(self.end - time.monotonic(), 0.001) if self.end else self.seconds
+
+    def over(self) -> bool:
+        return self.end is not None and time.monotonic() >= self.end
+
+    def slice(self, length: float) -> float:
+        """The next slice: `length`, or what is left when that is less."""
+        return min(length, self.left()) if self.end else length
+
+
 class End(enum.Enum):
     """What ended a run."""
 
@@ -99,6 +121,8 @@ class Outcome(NamedTuple):
     end: End
     pc: int
     text: str
+    # A stop at a block's start ended it, so a run from `resume` goes on exactly.
+    cut: bool = False
     # What to begin the next run at: `pc`, with bit 0 set in Thumb.
     resume: int = 0
 
@@ -189,13 +213,15 @@ def run(
     seconds: float,
     count: int,
     code: Iterable[tuple[int, int]],
+    stop: Callable[[], None] | None = None,
     taken: int | None = None,
 ) -> Outcome:
     """Run from `begin` to `until`; return why the run ended, or raise Unicorn's error.
 
-    `code` is `(address, length)` ranges to find parking instructions in. `taken` is
-    an address where a hook gives the CPU to other code, so a branch to itself there
-    does not end the run.
+    `code` is `(address, length)` ranges to find parking instructions in. `stop`
+    is what the timer calls in place of `emu_stop`, for a caller that runs on
+    after the stop: see `blockstop.BlockStop`. `taken` is an address where a
+    hook gives the CPU to other code, so a branch to itself there does not end the run.
     """
     parks = _find_parks(uc, code) - {taken}
     stops = parks | {until}
@@ -206,11 +232,12 @@ def run(
         uc.ctl_remove_cache(at, at + 4)
     uc.ctl_set_exits(sorted(stops))
     started = time.monotonic()
-    with _Guard(seconds, uc.emu_stop), _uncollected():
+    timeout = 0 if stop else int(seconds * 1_000_000)
+    with _Guard(seconds, stop or uc.emu_stop), _uncollected():
         # Asked here, where an `interrupt` on another thread that comes later finds the run.
         if INTERRUPTED.is_set():
             return Outcome(End.INTERRUPTED, begin, "interrupted")
-        uc.emu_start(begin, until, count=count, timeout=int(seconds * 1_000_000))
+        uc.emu_start(begin, until, count=count, timeout=timeout)
     took, pc = time.monotonic() - started, _pc(uc)
     if INTERRUPTED.is_set():
         return Outcome(End.INTERRUPTED, pc, "interrupted")
