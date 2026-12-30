@@ -51,6 +51,7 @@ not run Cortex-M or big-endian code.
 
 | Unicorn alone | bootbench |
 | --- | --- |
+| has no EL3 | the registers and the calls that firmware such as TF-A's BL31 needs there |
 | has one CPU, which does not change its width | 32-bit and 64-bit CPUs that share memory and hand over to each other |
 | gives raw hooks | probes: who wrote there, what a call was given, the last instructions |
 
@@ -175,7 +176,8 @@ nothing of bootbench. [docs/machines.md](docs/machines.md) lists what it is give
 
 ## Status
 
-It is young: names that a machine uses can change before version 1.0.
+It is young: names that a machine uses can change before version 1.0. The support for firmware at
+EL3 has tests and no example yet.
 
 bootbench was written with Claude, an AI model, as its commits say. Each one passes the tests, the
 type checker and the linter. To work on it, start with [CLAUDE.md](CLAUDE.md), which is for people

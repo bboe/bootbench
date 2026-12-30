@@ -12,6 +12,7 @@ import unicorn.arm_const as A
 
 from . import cp15, emu, ram
 from .cpu import EXCP_SMC, EXCP_UDEF, THUMB, WarmReset, WideMoves, gicv3_cpu_interface
+from .el3 import El3
 from .probes import Probes
 from .protocols import Registers
 from .window import map_window
@@ -142,6 +143,10 @@ class Cpu:
     def ctl_remove_cache(self, address: int, end: int) -> None:
         """Drop the translation of code that a write has replaced."""
         self.uc.ctl_remove_cache(address, end)
+
+    def el3(self, midr: int | None = None) -> El3:
+        """What the core keeps at EL3, for a run that starts there: `midr` is its MIDR."""
+        return El3(self.uc, midr)
 
     def map_ram(self, start: int, size: int, below: "Cpu | None" = None) -> None:
         """Map DRAM, on the same memory as the CPU `below` when that maps the same DRAM."""

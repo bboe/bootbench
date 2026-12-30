@@ -73,6 +73,20 @@ A hook that is added while the CPU runs is not called in code that already ran, 
 `cpu.uc` is the CPU's Unicorn instance, for what is not on this page. Its hooks and registers are
 yours to use.
 
+## EL3
+
+`cpu.el3(midr=None)` keeps what a core has at EL3, for firmware that runs there. `midr` is what the
+core's MIDR reads.
+
+| name | does |
+| --- | --- |
+| `install(load, image, on_eret)` | hooks what needs a stand-in in the firmware at `load`. Its `eret` calls `on_eret(address)` |
+| `enter_el1()` | returns from EL3 to `elr`, with `spsr`. `non_secure` is whether that is the normal world |
+| `access(pc)` | answers an undefined trap at `pc`. False when that is no register move |
+| `take_smc(pc)` | takes an SMC that returns to `pc` into the firmware's vectors, on the stack `sp`. Set `sp` at each `eret` |
+| `enter_vector(pc, spsr)` | the same, for an SMC that another CPU made |
+| `word(address)`, `skipped` | the instruction there, and how often each access was answered |
+
 ## How it works
 
 | in `bootbench/` | holds |
@@ -83,4 +97,5 @@ yours to use.
 | `emu.py` | the run loop |
 | `probes.py` | the debug probes |
 | `ram.py`, `window.py` | memory that CPUs share, and registers |
-| `cpu.py`, `cp15.py` | what Unicorn's CPUs lack |
+| `cpu.py`, `cp15.py`, `sysregs.py` | what Unicorn's CPUs lack |
+| `el3.py` | EL3, for firmware that runs there. Unicorn runs it at EL1, so each access to an EL3 register traps and is answered |
