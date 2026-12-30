@@ -1,7 +1,10 @@
+import struct
+
 import pytest
 import unicorn.arm_const as A
 from programs import Words, make_cpu
 
+from bootbench.emulator import Cpu
 from bootbench.probes import Probes
 from bootbench.window import map_window
 
@@ -36,6 +39,17 @@ def test_reads_prints_the_first_three_of_each_address(at, run):
     # Four times: ldr r0, [r1]
     _, out = run(lambda probes: probes.reads(at, at + 3), *[0xE5910000] * 4, r1=at)
     assert out == [f"READ| {at:#x} from pc={0x1000 + 4 * n:#x} lr=0x99" for n in range(3)]
+
+
+def test_stub_returns_its_value_in_64_bit_code(capsys):
+    # bl 0x1010; mov x5, x0; b 0x1018; nop; the function: mov x0, #1; ret
+    cpu = Cpu("arm64")
+    cpu.mem_map(0x1000, 0x1000)
+    code = (0x94000004, 0xAA0003E5, 0x14000004, 0xD503201F, 0xD2800020, 0xD65F03C0)
+    cpu.mem_write(0x1000, struct.pack("<6I", *code))
+    cpu.probes.stub(0x1010, 7)
+    assert cpu.run(0x1000, 0x1018).reached
+    assert cpu.read("x5") == 7
 
 
 def test_stub_returns_its_value_to_the_caller(run):

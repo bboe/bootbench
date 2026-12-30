@@ -1,0 +1,211 @@
+"""What a machine runs on: the CPUs it asks for, each with its memory, registers and stops.
+
+A machine is a module that knows a board. It builds its CPUs through the `Emulator`
+it is given, and needs to import nothing of this package: it goes by the names here alone.
+"""
+
+from collections.abc import Callable, Iterable
+
+import unicorn
+import unicorn.arm64_const as A64
+import unicorn.arm_const as A
+
+from . import emu, ram
+from .probes import Probes
+from .protocols import Registers
+from .window import map_window
+
+type AddProbes = Callable[[Probes], None]
+
+ARCHITECTURES = {"arm": unicorn.UC_ARCH_ARM, "arm64": unicorn.UC_ARCH_ARM64}
+# What a core is when a machine names no model.
+DEFAULT_MODELS = {"arm": "cortex-a7", "arm64": "cortex-a57"}
+MODELS = {
+    ("arm", "cortex-a7"): A.UC_CPU_ARM_CORTEX_A7,
+    ("arm64", "cortex-a57"): A64.UC_CPU_ARM64_A57,
+    ("arm64", "max"): A64.UC_CPU_ARM64_MAX,
+}
+# The registers a machine names, by architecture. Unicorn's numbers for some are not in line.
+NAMES = {
+    "arm": {
+        **{f"r{n}": A.UC_ARM_REG_R0 + n for n in range(13)},
+        "cpsr": A.UC_ARM_REG_CPSR,
+        "lr": A.UC_ARM_REG_LR,
+        "pc": A.UC_ARM_REG_PC,
+        "sp": A.UC_ARM_REG_SP,
+        "spsr": A.UC_ARM_REG_SPSR,
+    },
+    "arm64": {
+        **{f"x{n}": A64.UC_ARM64_REG_X0 + n for n in range(29)},
+        "cpacr_el1": A64.UC_ARM64_REG_CPACR_EL1,
+        "pc": A64.UC_ARM64_REG_PC,
+        "pstate": A64.UC_ARM64_REG_PSTATE,
+        "sp": A64.UC_ARM64_REG_SP,
+        "x29": A64.UC_ARM64_REG_X29,
+        "x30": A64.UC_ARM64_REG_X30,
+    },
+}
+# As `emu.NOWHERE`, for a 64-bit run.
+NOWHERE64 = 0xFFFFFFFFFFFFFFF0
+PAGE = 0x1000
+
+
+class Cpu:
+    """One CPU. A device model can use it as the memory its DMA reaches."""
+
+    def __init__(self, arch: str, model: str | None = None) -> None:
+        if arch not in ARCHITECTURES:
+            raise ValueError(f"no architecture {arch}: {' or '.join(ARCHITECTURES)}")
+        model = model or DEFAULT_MODELS[arch]
+        if (arch, model) not in MODELS:
+            known = " or ".join(name for each, name in MODELS if each == arch)
+            raise ValueError(f"no {arch} model {model}: {known}")
+        # Whether a hook was added that code translated before it does not call.
+        self.hooked = False
+        self.names = NAMES[arch]
+        self.nowhere = emu.NOWHERE if arch == "arm" else NOWHERE64
+        self.uc = uc = unicorn.Uc(ARCHITECTURES[arch], unicorn.UC_MODE_ARM)
+        uc.ctl_set_cpu_model(MODELS[arch, model])
+        self.probes = Probes(uc)
+
+    def _check_free(self, start: int, size: int) -> None:
+        """Refuse a range that cannot be mapped, which Unicorn does with less to go by."""
+        whole_pages(start, size)
+        for begin, end, _ in self.uc.mem_regions():
+            if begin < start + size and start <= end:
+                raise ValueError(f"{size:#x} bytes at {start:#x}: {begin:#x}-{end:#x} is mapped")
+
+    def _register(self, name: str) -> int:
+        if (register := self.names.get(name)) is None:
+            raise ValueError(f"no register {name}: {', '.join(self.names)}")
+        return register
+
+    def copy_memory(self, below: "Cpu", regions: Iterable[tuple[int, int]]) -> None:
+        """Take what `below` holds in each `(start, size)` region that both map."""
+        ram.copy(below.uc, self.uc, regions)
+
+    def ctl_remove_cache(self, address: int, end: int) -> None:
+        """Drop the translation of code that a write has replaced."""
+        self.uc.ctl_remove_cache(address, end)
+
+    def map_ram(self, start: int, size: int, below: "Cpu | None" = None) -> None:
+        """Map DRAM, on the same memory as the CPU `below` when that maps the same DRAM."""
+        self._check_free(start, size)
+        ram.map_ram(self.uc, start, size, None if below is None else below.uc)
+
+    def map_registers(self, registers: Registers) -> None:
+        """Have `registers` answer each access in its range."""
+        self._check_free(registers.start, registers.size)
+        map_window(self.uc, registers)
+
+    def mem_map(self, start: int, size: int) -> None:
+        self._check_free(start, size)
+        self.uc.mem_map(start, size)
+
+    def mem_read(self, address: int, size: int) -> bytearray:
+        try:
+            data: bytearray = self.uc.mem_read(address, size)
+        except unicorn.UcError as e:
+            raise Unmapped(str(e)) from None
+        return data
+
+    def mem_write(self, address: int, data: bytes) -> None:
+        try:
+            self.uc.mem_write(address, data)
+        except unicorn.UcError as e:
+            raise Unmapped(str(e)) from None
+
+    def on_address(
+        self, address: int, act: Callable[[int], object], end: int | None = None
+    ) -> None:
+        """Call `act` with the address each time execution reaches it, before it runs.
+
+        With `end`, that is each address from `address` to `end`, inclusive. During a run,
+        code that already ran calls it from the next run on.
+        """
+        self.hooked = True
+        self.uc.hook_add(
+            unicorn.UC_HOOK_CODE,
+            lambda uc, at, size, data: act(at),
+            begin=address,
+            end=address if end is None else end,
+        )
+
+    def read(self, name: str) -> int:
+        """The register `name`: `r0`, `x0`, `sp`, `lr`, `pc`, `cpsr`, `pstate`."""
+        value: int = self.uc.reg_read(self._register(name))
+        return value
+
+    def report(self) -> None:
+        """Print what the probes kept."""
+        self.probes.report()
+
+    def run(
+        self,
+        begin: int,
+        until: int | None = None,
+        *,
+        code: Iterable[tuple[int, int]] = (),
+        count: int = 0,
+        seconds: float = 0,
+        taken: int | None = None,
+    ) -> emu.Outcome:
+        """Run from `begin` to `until`, as `emu.run` does. A fault is an outcome like any other.
+
+        Bit 0 of `begin` starts the run in Thumb.
+        """
+        emu.check_seconds(seconds)
+        if self.hooked:
+            self.uc.ctl_flush_tb()
+            self.hooked = False
+        until = self.nowhere if until is None else until
+        try:
+            outcome = emu.run(self.uc, begin, until, seconds, count, code, taken)
+        except (unicorn.UcError, Unmapped) as e:
+            outcome = emu.Outcome(emu.End.FAULTED, self.read("pc"), f"UcError {e}")
+        thumb = "cpsr" in self.names and self.read("cpsr") & emu.THUMB
+        return outcome._replace(resume=outcome.pc | (1 if thumb else 0))
+
+    def stop(self) -> None:
+        """End the run, from anything it calls."""
+        self.uc.emu_stop()
+
+    def write(self, name: str, value: int) -> None:
+        self.uc.reg_write(self._register(name), value)
+
+
+class Emulator:
+    """What a machine is given: a maker of CPUs, with the probes a run asks for.
+
+    `every` adds the probes of each CPU, and `first` those of the first one alone.
+    """
+
+    @property
+    def interrupted(self) -> bool:
+        """Whether the user asked for the run to end."""
+        return emu.INTERRUPTED.is_set()
+
+    def __init__(
+        self, every: AddProbes = lambda probes: None, first: AddProbes = lambda probes: None
+    ) -> None:
+        self.every, self.first = every, first
+        self.started = False
+
+    def cpu(self, arch: str, *, model: str | None = None) -> Cpu:
+        """A CPU with nothing mapped: `arch` is `arm` or `arm64`."""
+        cpu = Cpu(arch, model)
+        self.every(cpu.probes)
+        if not self.started:
+            self.first(cpu.probes)
+        self.started = True
+        return cpu
+
+
+class Unmapped(LookupError):
+    """An access to memory the CPU does not map."""
+
+
+def whole_pages(start: int, size: int) -> None:
+    """Refuse a range that no page table could map, which Unicorn calls an invalid argument."""
+    if size <= 0 or start % PAGE or size % PAGE:
+        raise ValueError(f"{size:#x} bytes at {start:#x}: not whole pages of {PAGE:#x}")

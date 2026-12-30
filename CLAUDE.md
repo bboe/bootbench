@@ -1,6 +1,7 @@
 # bootbench
 
-An emulator for ARM firmware, under Unicorn. Start with [README.md](README.md).
+An emulator for ARM firmware, under Unicorn, that is given its board as a Python module. Start
+with [README.md](README.md), then [docs/machines.md](docs/machines.md).
 
 ## Commands
 
@@ -13,8 +14,10 @@ uvx pre-commit run --all-files
 
 ## Rules
 
-- **Know no board.** What knows a vendor or a part does not belong here. What any ARM
-  machine could use does.
+- **Know no board.** What knows a vendor or a part goes in a machine, and not here.
+  What any ARM machine could use goes here.
+- **A machine needs to import nothing of this package.** It goes by the names in
+  `docs/machines.md`. A change to one of them breaks other people's machines.
 - **Never commit firmware.** `.gitignore` covers `*.img` and `*.bin`.
 
 ## Working on it

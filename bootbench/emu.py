@@ -12,6 +12,7 @@ load or store with the PC still at it.
 import contextlib
 import enum
 import gc
+import math
 import re
 import threading
 import time
@@ -84,6 +85,7 @@ class _Guard:
 class End(enum.Enum):
     """What ended a run."""
 
+    FAULTED = enum.auto()  # an error of the CPU: `emulator.Cpu.run`
     INTERRUPTED = enum.auto()  # `interrupt`
     MISREAD = enum.auto()  # the bytes of a branch to itself, in the other instruction set
     PARKED = enum.auto()  # a branch to itself
@@ -97,6 +99,23 @@ class Outcome(NamedTuple):
     end: End
     pc: int
     text: str
+    # What to begin the next run at: `pc`, with bit 0 set in Thumb.
+    resume: int = 0
+
+    @property
+    def parked(self) -> bool:
+        """Whether the run ended at a branch to itself."""
+        return self.end is End.PARKED
+
+    @property
+    def reached(self) -> bool:
+        """Whether the run got to the address it was to run to."""
+        return self.end is End.REACHED
+
+    @property
+    def stopped(self) -> bool:
+        """Whether its budget, a hook or a `wfi` ended it, so that it can go on."""
+        return self.end is End.STOPPED
 
     def __str__(self) -> str:
         return self.text
@@ -148,6 +167,12 @@ def _uncollected() -> Generator[None]:
     finally:
         if collects:
             gc.enable()
+
+
+def check_seconds(seconds: float) -> None:
+    """Refuse a budget that Unicorn would take as one without end."""
+    if not 0 <= seconds < math.inf:
+        raise ValueError(f"{seconds} seconds: not a length of time")
 
 
 def interrupt(signum: int | None, frame: FrameType | None) -> None:

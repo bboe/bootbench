@@ -1,4 +1,4 @@
-"""The package imports only what it declares."""
+"""The emulator stands alone: a machine is given to it by name, and it needs none."""
 
 import ast
 import sys

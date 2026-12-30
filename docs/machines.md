@@ -1,0 +1,65 @@
+# Machines
+
+A machine is what bootbench runs: a Python module that knows a board. It needs to import nothing
+of bootbench. It goes by the names on this page, which can change before version 1.0.
+
+## The emulator
+
+| name | gives |
+| --- | --- |
+| `emulator.cpu(arch, *, model=None)` | a CPU with nothing mapped. `arch` is `arm` or `arm64`. `model` is `cortex-a7`, `cortex-a57` or `max` |
+| `emulator.interrupted` | whether the user pressed Ctrl-C |
+
+## A CPU
+
+| memory | |
+| --- | --- |
+| `map_ram(start, size, below=None)` | maps DRAM. With `below`, it is the memory of that other CPU, which is how a stage finds what the last one left. That CPU must have mapped the same range with `map_ram`: otherwise the memory is new |
+| `mem_map(start, size)` | maps memory of the CPU's own |
+| `copy_memory(below, regions)` | copies what this CPU and `below` both map of each `(start, size)` |
+| `mem_read(address, size)`, `mem_write(address, data)` | read and write it. They raise a `LookupError` where nothing is mapped |
+| `ctl_remove_cache(address, end)` | drops the translation of code that a write has replaced |
+
+Each range that is mapped is whole pages of 0x1000, and free. Anything else is a `ValueError`.
+
+| registers | |
+| --- | --- |
+| `map_registers(registers)` | gives a range to an object with `start`, `size`, `read(offset, size)` and `write(offset, size, value)`. A read that returns None reads 0 |
+| `read(name)`, `write(name, value)` | reach the CPU's own: `r0`-`r12`, `sp`, `lr`, `pc`, `cpsr` and `spsr`, or `x0`-`x30`, `sp`, `pc`, `pstate` and `cpacr_el1` |
+
+While a register is answered, `pc` reads as the start of the block of code that reached it.
+
+| runs | |
+| --- | --- |
+| `run(begin, until=None, ...)` | runs, and returns why the run ended |
+| `stop()` | ends the run, from anything that it calls |
+| `on_address(address, act, end=None)` | calls `act(address)` each time the CPU gets there, or to any address up to `end` |
+| `report()` | prints what the probes kept |
+
+`run` takes these by name:
+
+- `seconds` and `count`, of instructions, are its budget.
+- `code` is the `(start, size)` ranges to look in for branches to themselves, where the run ends.
+- `taken` is an address where a hook gives the CPU to other code. A branch to itself there does not
+  end the run.
+
+Bit 0 of `begin` starts the run in Thumb, as for a `bx`.
+
+What it returns prints as text, and has `pc`. It is `parked` at a branch to itself, `reached` for
+`until`, or `stopped` by the budget or a hook. Its `resume` is what to begin the next run at: `pc`,
+with bit 0 set in Thumb.
+
+A hook that is added while the CPU runs is not called in code that already ran, until the next run.
+
+`cpu.uc` is the CPU's Unicorn instance, for what is not on this page. Its hooks and registers are
+yours to use.
+
+## How it works
+
+| in `bootbench/` | holds |
+| --- | --- |
+| `emulator.py` | what a machine is given |
+| `protocols.py` | what the emulator asks of the objects a machine gives it |
+| `emu.py` | the run loop |
+| `probes.py` | the debug probes |
+| `ram.py`, `window.py` | memory that CPUs share, and registers |

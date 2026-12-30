@@ -31,10 +31,13 @@ is a fault of Unicorn 2.1.4, and [`vendor/unicorn`](vendor/unicorn/README.md) ha
 
 - One core runs at a time.
 - Nothing keeps real time, so a run cannot confirm a timing.
+- A 32-bit CPU is a Cortex-A7, and a 64-bit one a Cortex-A57 or Unicorn's `max`.
 - The caches and EL2 are not modeled.
 - It is no sandbox. Do not run firmware that you expect to attack your computer.
 
 ## Status
+
+It is young: names that a machine uses can change before version 1.0.
 
 bootbench was written with Claude, an AI model, as its commits say. Each one passes the tests, the
 type checker and the linter. To work on it, start with [CLAUDE.md](CLAUDE.md), which is for people
