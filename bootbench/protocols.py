@@ -13,8 +13,15 @@ class Devices(Protocol):
     def detach(self) -> None:
         """The run is over."""
 
+    def next_event(self) -> int | None:
+        """What the counter reads when a timer of the board's is next due, if one is armed."""
+        ...
+
     def tick(self) -> None:
         """Do the work a device has of its own, between two slices."""
+
+    def tick_timers(self) -> None:
+        """Raise the interrupt of each timer that is due."""
 
 
 class Memory(Protocol):

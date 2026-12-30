@@ -1,7 +1,7 @@
 """What a kernel needs to run on Unicorn, whichever CPU it runs on.
 
-A kernel runs in slices. Between two of them its devices do their work, the timer
-raises its IRQ when due, and a pending IRQ is taken, or waits for the kernel to
+A kernel runs in slices. Between two of them its devices do their work, the
+timers raise what is due, and a pending IRQ is taken, or waits for the kernel to
 unmask it.
 """
 
@@ -41,6 +41,7 @@ class Core:
     signal: Callable[[int, bool], None]
     # Ends the slice that runs now.
     stop: Callable[[], None]
+    timer: VirtualTimer
 
 
 class Exceptions(Protocol):
@@ -121,6 +122,25 @@ class Kernel(abc.ABC):
         self.reset = True
         self.stop.request()
 
+    def _raise_lines(self) -> None:
+        """Let the timers raise what is due, and make each line held high pending."""
+        self.devices.tick_timers()
+        self.gic.latch()
+
+    def _skip_to_event(self) -> bool:
+        """Move the counter on to the next timer's event; False when no timer is armed.
+
+        The CPU's own timer, or a timer of the board's, which a kernel wakes by when it
+        stops its CPU's timer in deep idle.
+        """
+        events = [self.timer.cval] if self.timer.armed() else []
+        if (at := self.devices.next_event()) is not None:
+            events.append(at)
+        if not events:
+            return False
+        self.timer.skip_to(min(events))
+        return True
+
     def deliver(self, intno: int) -> bool:
         """Deliver an exception Unicorn reported instead of taking it; False for one not modeled."""
         return self.exceptions.deliver(intno)
@@ -145,14 +165,14 @@ class Kernel(abc.ABC):
         if self.reset:
             return False
         self.devices.tick()
-        self.gic.latch()
+        self._raise_lines()
         if self.exceptions.pc() in self.exits or self.gic.waiting() or self.stop.asked_for:
             idle = False
         if idle:
-            if not self.timer.armed():
+            if not self._skip_to_event():
                 print("KERNEL| idle with no timer armed")
                 return False
-            self.timer.skip_to(self.timer.cval)
+            self._raise_lines()
         if self.timer.due():
             self.gic.pend(self.timer_irq)
         else:
@@ -192,6 +212,7 @@ class Kernel(abc.ABC):
                 reset=self._on_reset,
                 signal=self.signal,
                 stop=self.stop.request,
+                timer=self.timer,
             )
         )
 

@@ -11,6 +11,7 @@ from kernel_machine import (
     RATE,
     RESET,
     TIMER_IRQ,
+    TIMER_LINE,
     TREE,
     Board,
     Tables64,
@@ -110,6 +111,15 @@ def test_a_timer_that_is_no_longer_due_leaves_no_interrupt_pending():
     kernel.gic.pend(TIMER_IRQ)
     kernel.resume(idle=False)
     assert kernel.gic.pending == []
+
+
+def test_an_idle_kernel_wakes_by_a_timer_of_the_boards():
+    kernel = make_kernel()
+    before = kernel.timer.counter()
+    kernel.devices.due = before + RATE  # a second from now
+    assert kernel.resume(idle=True)
+    assert kernel.timer.counter() - before >= RATE
+    assert kernel.gic.lines == {TIMER_LINE}
 
 
 def test_an_image_with_no_header_has_no_exits(capsys):

@@ -21,15 +21,17 @@ TREE, TABLES = RAM + 0x90000, RAM + 0x80000
 RATE, TIMER_IRQ = 13_000_000, 27
 # Where the tables map the first byte of RAM a second time, as a kernel does.
 HIGH64 = 0xFFFFFF8040000000
+# The interrupt of the board's own timer.
+TIMER_LINE = 40
 
 
 class Board:
-    """The registers of a board: a word at `RESET` that ends the run."""
+    """The registers of a board: a word at `RESET` that ends the run, and a timer of its own."""
 
     start, size = MMIO, MMIO_SIZE
 
     def __init__(self, cpu):
-        self.core = None
+        self.core = self.due = None
         self.detached = False
         self.models = []
         cpu.map_registers(self)
@@ -40,6 +42,9 @@ class Board:
     def detach(self):
         self.detached = True
 
+    def next_event(self):
+        return self.due
+
     def read(self, offset, size):
         for base, length, model in self.models:
             if base <= offset < base + length:
@@ -48,6 +53,10 @@ class Board:
 
     def tick(self):
         pass
+
+    def tick_timers(self):
+        if self.due is not None and self.core.timer.counter() >= self.due:
+            self.core.signal(TIMER_LINE, True)
 
     def wire(self, core):
         self.core = core

@@ -104,6 +104,7 @@ exceptions, a GICv2 and the virtual timer, at the addresses that its device tree
 | `memory` | what a DMA reaches |
 | `nodes` | the device tree's nodes, by path. `first(text)` and `matching(text)` find them by `compatible`, and each has `base()` and `cells(name)` |
 | `signal(irq, level)` | drives an interrupt |
+| `timer` | the CPU's timer, whose `counter()` runs at `rate` |
 | `pc()` | where the kernel is |
 | `stop()` | ends the slice |
 | `reset()` | ends the run, as the board's own reset does |
@@ -111,6 +112,8 @@ exceptions, a GICv2 and the virtual timer, at the addresses that its device tree
 | the devices have | |
 | --- | --- |
 | `tick()` | do their own work, between two slices |
+| `tick_timers()` | raise the interrupt of each timer that is due |
+| `next_event()` | what the counter reads when the next of those timers is due, or None |
 | `detach()` | the run is over |
 
 The kernel runs in slices, on the machine's loop:
