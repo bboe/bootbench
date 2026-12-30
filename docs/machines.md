@@ -96,12 +96,15 @@ core's MIDR reads.
 
 ## A kernel
 
-`cpu.kernel64(tree, entry, attach=..., wire=...)` models what a Linux kernel needs of its core:
-exceptions, a GICv2 and the virtual timer, at the addresses that its device tree gives.
+`cpu.kernel64(tree, entry, attach=..., wire=...)` and `cpu.kernel32(...)` model what a Linux
+kernel needs of its core: exceptions, a GICv2 and the virtual timer, at the addresses that its
+device tree gives.
 
 - `attach(base, size, model)` puts a model on the board's registers. The kernel puts its own
   interrupt controller there. A model has `read` and `write`, as registers do.
 - `wire(core)` returns the board's devices.
+- `smc(pc, cpsr, regs)`, for a 32-bit kernel, answers its calls into firmware: it returns r0-r3, or
+  None to end the run. `regs` is x0 up, as EL3 sees them.
 
 | `core` has | |
 | --- | --- |
@@ -120,7 +123,7 @@ exceptions, a GICv2 and the virtual timer, at the addresses that its device tree
 | `next_event()` | what the counter reads when the next of those timers is due, or None |
 | `detach()` | the run is over |
 
-The kernel runs in slices, on the machine's loop:
+A 64-bit kernel runs in slices, on the machine's loop:
 
 - `cpu.run` with `at_block=True` and `exits=kernel.exits`, for `kernel.slice` seconds.
 - `kernel.deliver(trap)`, from `on_exception`, takes an exception into the kernel's vectors.
@@ -131,6 +134,9 @@ The kernel runs in slices, on the machine's loop:
   log is found in memory for Linux before 5.10. A later kernel has to print to a UART.
 
 `virt.py` shows the whole of it.
+
+A 32-bit kernel has a loop of its own: `kernel.run(entry, seconds=0)`, and then
+`kernel.report()`. `kernel.reset` is whether the board's reset ended the run.
 
 ## How it works
 

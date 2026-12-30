@@ -19,10 +19,10 @@ GICD, GICC, RESET = MMIO + 0x200000, MMIO + 0x210000, MMIO + 0x7000
 TREE, TABLES = RAM + 0x90000, RAM + 0x80000
 # The virtual timer is PPI 11 in the tree, so its interrupt ID is 27.
 RATE, TIMER_IRQ = 13_000_000, 27
-# Where the tables map the first byte of RAM a second time, as a kernel does.
-HIGH64 = 0xFFFFFF8040000000
 # The interrupt of the board's own timer.
 TIMER_LINE = 40
+# Where the tables map the first byte of RAM a second time, as a kernel does.
+HIGH64, HIGH32 = 0xFFFFFF8040000000, 0xC0000000
 
 
 class Board:
@@ -108,12 +108,15 @@ class Tables64:
 
 
 def make_cpu32():
-    """A 32-bit CPU with RAM, and sections that map it and the registers to themselves, MMU off."""
+    """A 32-bit CPU with RAM, and sections that map it and the registers to themselves, MMU off.
+
+    RAM is also at `HIGH32`.
+    """
     cpu = Cpu("arm", "cortex-a7")
     cpu.mem_map(RAM, RAM_SIZE)
-    for at in (RAM, *range(MMIO, GICD + 1, 1 << 20)):
+    for va, pa in ((RAM, RAM), (HIGH32, RAM), *((at, at) for at in range(MMIO, GICD + 1, 1 << 20))):
         # A section that any mode may read, write and run.
-        cpu.mem_write(TABLES + (at >> 20) * 4, struct.pack("<I", at | 0xC02))
+        cpu.mem_write(TABLES + (va >> 20) * 4, struct.pack("<I", pa | 0xC02))
     cpu.uc.reg_write(cp15.CP15, (*cp15.TTBR0, TABLES))
     cpu.uc.reg_write(cp15.CP15, (*cp15.DACR, 0xFFFFFFFF))
     return cpu

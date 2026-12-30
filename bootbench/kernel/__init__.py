@@ -5,16 +5,17 @@ interrupt controller, and it drops writes to the generic timer's control
 register, so both are modeled here: the virtual timer, and a GICv2 at the
 addresses the kernel's device tree gives. The machine adds the devices of its board.
 
-`base.py` runs a kernel from slice to slice on those models, and `arm64.py` is the
-CPU it runs on.
+`base.py` runs a kernel from slice to slice on those models. `arm64.py` and
+`arm32.py` are the two CPUs a kernel runs on.
 """
 
 from .. import blockstop
 from .aarch32 import Aarch32
+from .arm32 import Kernel32
 from .arm64 import Kernel64
 from .base import SLICE, Core, Kernel
 
-__all__ = ["SLICE", "Core", "Kernel", "Kernel64", "self_test"]
+__all__ = ["SLICE", "Core", "Kernel", "Kernel32", "Kernel64", "self_test"]
 
 
 def self_test() -> None:

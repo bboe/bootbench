@@ -207,8 +207,9 @@ class Kernel(abc.ABC):
     def update_hooks(self) -> None:
         """Change what is hooked, as the kernel's progress calls for.
 
-        A hook added or deleted inside a hook disturbs Unicorn's run. So hooks change
-        here, between slices.
+        A hook added or deleted inside a hook disturbs Unicorn's run: a 32-bit
+        kernel's first fetch with its MMU on aborted. So hooks change here,
+        between slices.
         """
 
     def wake(self) -> bool:

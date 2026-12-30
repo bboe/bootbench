@@ -15,7 +15,7 @@ from . import blockstop, cp15, emu, kernel, ram
 from .cpu import EXCP_SMC, EXCP_UDEF, THUMB, WarmReset, WideMoves, gicv3_cpu_interface, map_page
 from .el3 import CP_SCR_EL3, HCR_EL2, HCR_RW, SCR_NS, SCR_RW, El3
 from .probes import Probes
-from .protocols import Attach, Registers, Wire
+from .protocols import Attach, Registers, Smc, Wire
 from .sysregs import EL1H_MASKED
 from .window import map_window
 
@@ -162,11 +162,19 @@ class Cpu:
         kernel.self_test()
         return El3(self.uc, midr)
 
-    def kernel64(self, tree: int, entry: int, *, attach: Attach, wire: Wire) -> kernel.Kernel64:
-        """Model what the 64-bit kernel at `entry` needs, with its device tree at `tree`.
+    def kernel32(
+        self, tree: int, entry: int, *, attach: Attach, smc: Smc, wire: Wire
+    ) -> kernel.Kernel32:
+        """The 32-bit kernel whose zImage is at `entry`, and its device tree at `tree`.
 
-        `attach` puts a model on the machine's registers, and `wire` builds the board's
-        devices.
+        `attach` puts a model on the machine's registers, `wire` builds the board's
+        devices, and `smc` answers the kernel's SMCs.
+        """
+        return kernel.Kernel32(self, tree, entry, attach, wire, smc)
+
+    def kernel64(self, tree: int, entry: int, *, attach: Attach, wire: Wire) -> kernel.Kernel64:
+        """Model what the 64-bit kernel at `entry` needs, as `kernel32` does.
+
         The machine runs it: in slices, with what is `EL3`'s in between.
         """
         return kernel.Kernel64(self, tree, entry, attach, wire)

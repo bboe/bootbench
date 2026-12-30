@@ -59,5 +59,8 @@ class Registers(Protocol):
 
 # Puts a model on the board: its base, its size and the model.
 type Attach = Callable[[int, int, RegisterModel], None]
+# Answers an SMC, given the address past it, the CPSR and x0 up as EL3 sees them:
+# r0-r3, or None when EL3 did not return.
+type Smc = Callable[[int, int, list[int]], list[int] | None]
 # Builds the devices of a kernel's board on its core.
 type Wire = Callable[["Core"], Devices]

@@ -179,7 +179,7 @@ nothing of bootbench. [docs/machines.md](docs/machines.md) lists what it is give
 - One core runs at a time. A kernel is shown a device tree with one CPU.
 - Nothing keeps real time, so a run cannot confirm a timing.
 - A 32-bit CPU is a Cortex-A7, and a 64-bit one a Cortex-A57 or Unicorn's `max`.
-- A Linux kernel must use pages of 4 KiB.
+- A Linux kernel must use pages of 4 KiB. A 32-bit one must be ARM code, not Thumb, and without LPAE.
 - The caches and EL2 are not modeled.
 - It is no sandbox. Do not run firmware that you expect to attack your computer.
 
