@@ -101,5 +101,5 @@ core's MIDR reads.
 | `ram.py`, `window.py` | memory that CPUs share, and registers |
 | `cpu.py`, `cp15.py`, `sysregs.py` | what Unicorn's CPUs lack |
 | `el3.py` | EL3, for firmware that runs there. Unicorn runs it at EL1, so each access to an EL3 register traps and is answered |
-| `kernel/` | a kernel's interrupt controller and its timer |
+| `kernel/` | a kernel's interrupt controller, its timer and its page tables |
 | `fdt.py`, `printk.py` | a device tree, and a kernel's log |
