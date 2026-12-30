@@ -7,7 +7,7 @@ import struct
 
 import unicorn.arm64_const as A64
 
-from bootbench import fdt, sysregs
+from bootbench import cp15, fdt, sysregs
 from bootbench.emulator import Cpu
 from bootbench.fdt import cells
 
@@ -105,6 +105,18 @@ class Tables64:
     def turn_on(self):
         sctlr = self.uc.reg_read(sysregs.SYSREG, sysregs.SCTLR_EL1)
         self.uc.reg_write(sysregs.SYSREG, (*sysregs.SCTLR_EL1, sctlr | 1))
+
+
+def make_cpu32():
+    """A 32-bit CPU with RAM, and sections that map it and the registers to themselves, MMU off."""
+    cpu = Cpu("arm", "cortex-a7")
+    cpu.mem_map(RAM, RAM_SIZE)
+    for at in (RAM, *range(MMIO, GICD + 1, 1 << 20)):
+        # A section that any mode may read, write and run.
+        cpu.mem_write(TABLES + (at >> 20) * 4, struct.pack("<I", at | 0xC02))
+    cpu.uc.reg_write(cp15.CP15, (*cp15.TTBR0, TABLES))
+    cpu.uc.reg_write(cp15.CP15, (*cp15.DACR, 0xFFFFFFFF))
+    return cpu
 
 
 def make_cpu64():

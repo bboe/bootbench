@@ -14,11 +14,11 @@ import unicorn.arm_const as A
 
 # QEMU's exception numbers, as a `UC_HOOK_INTR` hook is given them.
 EXCP_UDEF, EXCP_SWI, EXCP_PREFETCH_ABORT, EXCP_DATA_ABORT, EXCP_BKPT, EXCP_SMC = 1, 2, 3, 4, 7, 13
+# CPSR: Thumb, and the IRQ mask.
+THUMB, CPSR_I = 0x20, 0x80
 # The CP15 `(CRn, CRm)` pairs the GICv3 CPU interface answers on, which Unicorn's
 # 32-bit ARM cores do not implement: the `ICC_*` block, and the priority mask.
 GICV3_CP15 = frozenset(((12, 8), (12, 9), (12, 11), (12, 12), (4, 6)))
-# CPSR's Thumb bit.
-THUMB = 0x20
 # `mrrc` and `mcrr`, as bits 27-20 name them.
 MRRC, MCRR = 0xC5, 0xC4
 # What `map_page` maps at a time, and what it maps where that does not fit.
