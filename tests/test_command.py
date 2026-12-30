@@ -151,8 +151,7 @@ def test_ctrl_c_ends_a_loop_that_calls_no_hook(tmp_path):
     (tmp_path / "spins.py").write_text(
         "def run(emulator, options):\n"
         "    cpu = emulator.cpu('arm')\n"
-        "    cpu.mem_map(0x1000, 0x1000)\n"
-        "    cpu.mem_write(0x1000, bytes.fromhex('010080e2 fdffffea'))\n"  # add r0, r0, #1; b back
+        "    cpu.map_rom(0x1000, bytes.fromhex('010080e2 fdffffea'))\n"  # add r0, r0, #1; b back
         "    print('starts', flush=True)\n"
         "    print(cpu.run(0x1000))\n"
     )

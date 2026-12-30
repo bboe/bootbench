@@ -106,6 +106,20 @@ class Cpu:
         self._check_free(registers.start, registers.size)
         map_window(self.uc, registers)
 
+    def map_rom(self, start: int, data: bytes) -> None:
+        """Map `data`, with zeros up to a whole page, as memory that a write leaves as it is."""
+        size = -(-len(data) // PAGE) * PAGE
+        self._check_free(start, size)
+        self.uc.mem_map(start, size, unicorn.UC_PROT_READ | unicorn.UC_PROT_EXEC)
+        self.uc.mem_write(start, data)
+        # True has the run go on, without the write.
+        self.uc.hook_add(
+            unicorn.UC_HOOK_MEM_WRITE_PROT,
+            lambda uc, access, address, size, value, data: True,
+            begin=start,
+            end=start + size - 1,
+        )
+
     def mem_map(self, start: int, size: int) -> None:
         self._check_free(start, size)
         self.uc.mem_map(start, size)

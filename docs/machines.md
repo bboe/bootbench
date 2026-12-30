@@ -23,6 +23,7 @@ can change before version 1.0. [`examples/`](../examples/) has small machines, w
 | --- | --- |
 | `map_ram(start, size, below=None)` | maps DRAM. With `below`, it is the memory of that other CPU, which is how a stage finds what the last one left. That CPU must have mapped the same range with `map_ram`: otherwise the memory is new |
 | `mem_map(start, size)` | maps memory of the CPU's own |
+| `map_rom(start, data)` | maps data that a write leaves as it is, with zeros up to a whole page. Code runs from it |
 | `copy_memory(below, regions)` | copies what this CPU and `below` both map of each `(start, size)` |
 | `mem_read(address, size)`, `mem_write(address, data)` | read and write it. They raise a `LookupError` where nothing is mapped |
 | `ctl_remove_cache(address, end)` | drops the translation of code that a write has replaced |

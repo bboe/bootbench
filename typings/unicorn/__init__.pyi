@@ -9,8 +9,11 @@ UC_HOOK_CODE: int
 UC_HOOK_MEM_READ: int
 UC_HOOK_MEM_UNMAPPED: int
 UC_HOOK_MEM_WRITE: int
+UC_HOOK_MEM_WRITE_PROT: int
 UC_MODE_ARM: int
 UC_PROT_ALL: int
+UC_PROT_EXEC: int
+UC_PROT_READ: int
 
 # What each kind of hook calls, by what it is given.
 type _OnBlock = Callable[[Uc, int, int, Any], object]

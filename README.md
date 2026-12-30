@@ -114,6 +114,17 @@ pc=0x80000028
 register 0x10000014 was read 1 times
 ```
 
+**[`chain.py`](examples/chain.py)** boots as many parts do: a 32-bit boot ROM copies firmware out
+of flash, and resets the core into 64-bit code. A probe shows who wrote the first word of it:
+
+```console
+$ uv run bootbench run --machine examples/chain.py --wrote 40000000
+WROTE| 0xd2a20000 to 0x40000000 from pc=0x10
+the ROM reset the core into 64-bit code at 0x40000000
+64
+parked at 0x40000020: a branch to itself
+```
+
 A TOML file gives a machine and its options, so that they need not be typed:
 
 ```toml

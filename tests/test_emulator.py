@@ -172,6 +172,22 @@ def test_registers_go_by_name():
     assert [cpu.read(name) for name in ("x0", "x28", "x29", "x30", "sp")] == [1, 2, 3, 4, 5]
 
 
+def test_rom_keeps_its_bytes():
+    # ldr r1, [r0]; str r2, [r0]; ldr r3, [r0]
+    cpu = make_cpu(0xE5901000, 0xE5802000, 0xE5903000)
+    cpu.map_rom(0x8000, b"mask")
+    cpu.write("r0", 0x8000)
+    assert cpu.run(AT, AT + 12).reached
+    assert cpu.read("r1") == cpu.read("r3") == int.from_bytes(b"mask", "little")
+
+
+def test_rom_runs():
+    cpu = Cpu("arm")
+    cpu.map_rom(AT, struct.pack("<I", 0xE3A00005))  # mov r0, #5
+    assert cpu.run(AT, AT + 4).reached
+    assert cpu.read("r0") == 5
+
+
 @pytest.mark.parametrize(
     ("ask", "said"),
     [

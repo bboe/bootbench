@@ -37,6 +37,12 @@ def example(capsys):
     return run
 
 
+def test_chain_starts_the_firmware_the_rom_loaded(example):
+    out = example("chain", "--wrote", "40000000")
+    assert "WROTE| 0xd2a20000 to 0x40000000 from pc=0x10\n" in out
+    assert "into 64-bit code at 0x40000000\n64\nparked at 0x40000020" in out
+
+
 def test_firmware_refuses_an_image_that_does_not_fit(example, tmp_path):
     (tmp_path / "fw.bin").write_bytes(bytes(0x1001))
     with pytest.raises(SystemExit, match="0x1001 bytes do not fit"):
