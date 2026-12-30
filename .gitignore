@@ -1,0 +1,14 @@
+*.bin
+*.elf
+*.img
+*.o
+*.log
+.coverage
+.pytest_cache/
+.ruff_cache/
+.venv/
+__pycache__/
+dist/
+
+# private notes for one checkout
+CLAUDE.local.md

@@ -1,0 +1,22 @@
+# bootbench
+
+An emulator for ARM firmware, under Unicorn. Start with [README.md](README.md).
+
+## Commands
+
+```sh
+uv sync
+uv run pytest --cov
+uv run pyright
+uvx pre-commit run --all-files
+```
+
+## Rules
+
+- **Know no board.** What knows a vendor or a part does not belong here. What any ARM
+  machine could use does.
+- **Never commit firmware.** `.gitignore` covers `*.img` and `*.bin`.
+
+## Working on it
+
+- Comments carry what was learned about Unicorn. Move them with the code.

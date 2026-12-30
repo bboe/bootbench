@@ -1,0 +1,66 @@
+[build-system]
+build-backend = "uv_build"
+requires = ["uv_build>=0.9,<1"]
+
+[dependency-groups]
+dev = [
+  "pyright>=1.1.414",
+  "pytest-cov>=7.0.0",
+  "pytest>=9.2.0"
+]
+
+[project]
+name = "bootbench"
+version = "0.1.0"
+description = "Boot real ARM firmware on a board you write in Python"
+readme = "README.md"
+requires-python = ">=3.12"
+license = "GPL-2.0-or-later"
+license-files = ["LICENSE"]
+dependencies = [
+  "unicorn==2.1.4"
+]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Operating System :: MacOS",
+  "Operating System :: POSIX :: Linux",
+  "Programming Language :: Python :: 3",
+  "Topic :: Software Development :: Embedded Systems",
+  "Topic :: System :: Emulators",
+  "Typing :: Typed"
+]
+keywords = ["arm", "bootloader", "emulator", "firmware", "unicorn"]
+
+[project.urls]
+Source = "https://github.com/bboe/bootbench"
+
+[tool.coverage.report]
+fail_under = 80
+
+[tool.coverage.run]
+branch = true
+source = ["bootbench"]
+
+[tool.pyright]
+include = ["bootbench"]
+typeCheckingMode = "strict"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["ANN", "B", "C4", "C90", "E", "F", "I", "PIE", "SIM", "UP", "W"]
+ignore = ["E501"]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 12
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["ANN"]
+
+[tool.uv.build-backend]
+module-name = "bootbench"
+module-root = ""
