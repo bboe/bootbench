@@ -11,7 +11,7 @@ import unicorn.arm64_const as A64
 import unicorn.arm_const as A
 
 from . import emu, ram
-from .cpu import THUMB, WarmReset, gicv3_cpu_interface
+from .cpu import THUMB, WarmReset, WideMoves, gicv3_cpu_interface
 from .probes import Probes
 from .protocols import Registers
 from .window import map_window
@@ -23,7 +23,7 @@ type Note = Callable[[emu.Outcome], None]
 ARCHITECTURES = {"arm": unicorn.UC_ARCH_ARM, "arm64": unicorn.UC_ARCH_ARM64}
 # What a core is when a machine names no model.
 DEFAULT_MODELS = {"arm": "cortex-a7", "arm64": "cortex-a57"}
-FEATURES = {"arm": ("gicv3", "rmr"), "arm64": ()}
+FEATURES = {"arm": ("gicv3", "rmr", "wide-moves"), "arm64": ()}
 MODELS = {
     ("arm", "cortex-a7"): A.UC_CPU_ARM_CORTEX_A7,
     ("arm64", "cortex-a57"): A64.UC_CPU_ARM64_A57,
@@ -58,7 +58,8 @@ class Cpu:
     """One CPU. A device model can use it as the memory its DMA reaches.
 
     `features` names what the machine's part has and Unicorn lacks: `gicv3`, the
-    interrupt controller's registers in CP15, and `rmr`, a warm reset into 64-bit code.
+    interrupt controller's registers in CP15, `rmr`, a warm reset into 64-bit code,
+    and `wide-moves`, the 64-bit coprocessor moves.
     """
 
     def __init__(
@@ -88,6 +89,7 @@ class Cpu:
         self.probes = Probes(uc)
         # Stays None on a part that has no such reset.
         self.warm_reset: WarmReset | None = None
+        self.wide_moves: WideMoves | None = None
         for feature in features:
             self._add(feature)
 
@@ -95,9 +97,12 @@ class Cpu:
         match feature:
             case "gicv3":
                 gicv3_cpu_interface(self.uc)
-            case _:
+            case "rmr":
                 self.warm_reset = WarmReset()
                 self.uc.hook_add(unicorn.UC_HOOK_INSN_INVALID, self.warm_reset.on_invalid)
+            case _:
+                self.wide_moves = WideMoves()
+                self.uc.hook_add(unicorn.UC_HOOK_INSN_INVALID, self.wide_moves.on_invalid)
 
     def _check_free(self, start: int, size: int) -> None:
         """Refuse a range that cannot be mapped, which Unicorn does with less to go by."""
@@ -182,8 +187,10 @@ class Cpu:
         return value
 
     def report(self) -> None:
-        """Print what the probes kept."""
+        """Print what the probes kept, and what was skipped of the instructions Unicorn lacks."""
         self.probes.report()
+        if self.wide_moves is not None:
+            self.wide_moves.report()
 
     def report_unmapped(self) -> None:
         """Print an access outside every mapping, which ends the run."""

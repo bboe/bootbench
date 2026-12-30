@@ -5,6 +5,7 @@ is filled as narrowly as firmware needs: what the hardware would do with it is
 not modeled beyond that.
 """
 
+import collections
 import struct
 
 import unicorn
@@ -15,6 +16,8 @@ import unicorn.arm_const as A
 GICV3_CP15 = frozenset(((12, 8), (12, 9), (12, 11), (12, 12), (4, 6)))
 # CPSR's Thumb bit.
 THUMB = 0x20
+# `mrrc` and `mcrr`, as bits 27-20 name them.
+MRRC, MCRR = 0xC5, 0xC4
 # `mrc` or `mcr p15, 0, rt, c12, c0, 2`, RMR, with the direction bit and rt masked
 # off. The code writes the reset address to a register of the SoC's, sets
 # RMR's AA64 bit and then RR, and the core resets at its next `wfi`: a warm reset
@@ -65,6 +68,41 @@ class WarmReset:
                 uc.ctl_remove_cache(pc, pc + WFI_REACH + 4)
         step_over(uc)
         return True
+
+
+class WideMoves:
+    """The 64-bit coprocessor moves, which Unicorn does not implement.
+
+    A boot ROM can reach a CP15 register that the implementation defines with them,
+    as `mrrc p15, #1, r0, r1, c15` does. Without this a run ends there with
+    UC_ERR_INSN_INVALID.
+
+    **A read answers 0 and a write is dropped**, which is a guess: what the register
+    holds is not known here. Code that only sets or clears a bit of it goes on.
+    """
+
+    def __init__(self) -> None:
+        self.skipped: collections.Counter[int] = collections.Counter()
+
+    def on_invalid(self, uc: unicorn.Uc, data: object) -> bool:
+        pc, word = instruction(uc)
+        op = (word >> 20) & 0xFF
+        if op not in (MRRC, MCRR):
+            return False  # not ours: let the run end and report it
+        if op == MRRC:
+            rt, rt2 = (word >> 12) & 0xF, (word >> 16) & 0xF
+            for r in (rt, rt2):
+                uc.reg_write(register(r), 0)
+        self.skipped[pc] += 1
+        step_over(uc)
+        return True
+
+    def report(self) -> None:
+        if self.skipped:
+            print(
+                "coprocessor moves skipped:",
+                {hex(p): n for p, n in self.skipped.most_common(8)},
+            )
 
 
 def arm_regs(uc: unicorn.Uc, count: int = 13) -> list[int]:

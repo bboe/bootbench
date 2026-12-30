@@ -79,6 +79,7 @@ def test_the_gic_cpu_interface_reads_into_lr():
     [
         ("gicv3", 0xEE141F16),  # mrc p15, 0, r1, c4, c6, 0
         ("rmr", 0xEE1C1F50),  # mrc p15, 0, r1, c12, c0, 2
+        ("wide-moves", 0xEC510F1F),  # mrrc p15, #1, r0, r1, c15
     ],
 )
 def test_what_a_core_lacks_is_answered_in_thumb(feature, word):
@@ -89,3 +90,17 @@ def test_what_a_core_lacks_is_answered_in_thumb(feature, word):
     core.write("r1", 9)
     assert core.run(0x1001, 0x1006).reached
     assert (core.read("r1"), core.read("r5")) == (0, 1)
+
+
+def test_wide_moves_read_zero_and_are_counted(capsys):
+    # mrrc p15, #1, r0, r1, c15; mcrr p15, #1, r0, r1, c15
+    uc = make_cpu(0xEC510F1F, 0xEC410F1F)
+    uc.reg_write(R0, 5)
+    uc.reg_write(R1, 6)
+    moves = cpu.WideMoves()
+    uc.hook_add(unicorn.UC_HOOK_INSN_INVALID, moves.on_invalid)
+    uc.emu_start(0x1000, 0x1008)
+    assert cpu.arm_regs(uc, 2) == [0, 0]
+    moves.report()
+    said = "coprocessor moves skipped: {'0x1000': 1, '0x1004': 1}\n"
+    assert capsys.readouterr().out == said
