@@ -1,7 +1,14 @@
 # Machines
 
-A machine is what bootbench runs: a Python module that knows a board. It needs to import nothing
-of bootbench. It goes by the names on this page, which can change before version 1.0.
+A machine is what bootbench runs: a module, or a Python file, that knows a board.
+
+- `run(emulator, options)` builds the board and runs it. `options` holds the words that were
+  given for each name, as a list of strings: `{"image": ["fw.bin"]}`.
+- `describe()`, if there is one, returns text for `--help`.
+
+The machine needs to import nothing of bootbench. It goes by the names on this page, which
+can change before version 1.0. [`examples/`](../examples/) has small machines, which import
+`Emulator` only to annotate `run`.
 
 ## The emulator
 
@@ -34,7 +41,7 @@ While a register is answered, `pc` reads as the start of the block of code that 
 | `run(begin, until=None, ...)` | runs, and returns why the run ended |
 | `stop()` | ends the run, from anything that it calls |
 | `on_address(address, act, end=None)` | calls `act(address)` each time the CPU gets there, or to any address up to `end` |
-| `report()` | prints what the probes kept |
+| `report()` | prints what the probes kept: `--watch` and `--trace` show nothing without it |
 
 `run` takes these by name:
 
@@ -58,6 +65,7 @@ yours to use.
 
 | in `bootbench/` | holds |
 | --- | --- |
+| `__main__.py` | the command |
 | `emulator.py` | what a machine is given |
 | `protocols.py` | what the emulator asks of the objects a machine gives it |
 | `emu.py` | the run loop |

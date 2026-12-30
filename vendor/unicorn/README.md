@@ -12,7 +12,7 @@ You need it when both of these are so:
 It takes a C compiler. Put it in front of any command, from the repository's root:
 
 ```sh
-uv run --with ./vendor/unicorn pytest
+uv run --with ./vendor/unicorn bootbench run --machine MODULE
 ```
 
 The fix is proposed to Unicorn as [pull request 2547](https://github.com/unicorn-engine/unicorn/pull/2547).

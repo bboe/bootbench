@@ -31,6 +31,9 @@ classifiers = [
 ]
 keywords = ["arm", "bootloader", "emulator", "firmware", "unicorn"]
 
+[project.scripts]
+bootbench = "bootbench.__main__:main"
+
 [project.urls]
 Source = "https://github.com/bboe/bootbench"
 
@@ -42,7 +45,7 @@ branch = true
 source = ["bootbench"]
 
 [tool.pyright]
-include = ["bootbench"]
+include = ["bootbench", "examples"]
 typeCheckingMode = "strict"
 reportUnnecessaryTypeIgnoreComment = true
 

@@ -70,6 +70,18 @@ def test_a_fault_is_an_outcome():
     assert str(outcome).startswith("UcError ")
 
 
+def test_a_fault_of_any_cpu_is_kept_until_it_runs_again():
+    emulator = Emulator()
+    first, second = emulator.cpu("arm"), emulator.cpu("arm")
+    load(second, 0xE320F000)  # nop
+    first.run(AT)
+    second.run(AT, AT + 4)
+    assert emulator.faulted
+    load(first, 0xE320F000)
+    first.run(AT, AT + 4)
+    assert not emulator.faulted
+
+
 def test_a_machine_that_reaches_past_memory_ends_the_run():
     cpu = make_cpu(0xE320F000)  # nop
     cpu.on_address(AT, lambda address: cpu.mem_read(0x80000000, 4))

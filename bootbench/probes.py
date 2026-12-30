@@ -1,8 +1,8 @@
 """What a run reports to debug it: writes, reads, calls and hits, each with the pc.
 
-Each probe adds its hook when it is asked for, so a run with none pays nothing. A
-hook on reads or on writes sends every load and store through Unicorn's slow path,
-whatever its range, so a run with one of those is slower.
+Each probe is asked for by an option and adds its hook then, so a run with none
+pays nothing. A hook on reads or on writes sends every load and store through Unicorn's
+slow path, whatever its range, so a run with `--read` or `--wrote` is slower.
 """
 
 import collections

@@ -16,6 +16,8 @@ from .protocols import Registers
 from .window import map_window
 
 type AddProbes = Callable[[Probes], None]
+# Takes the outcome of each run.
+type Note = Callable[[emu.Outcome], None]
 
 ARCHITECTURES = {"arm": unicorn.UC_ARCH_ARM, "arm64": unicorn.UC_ARCH_ARM64}
 # What a core is when a machine names no model.
@@ -53,13 +55,19 @@ PAGE = 0x1000
 class Cpu:
     """One CPU. A device model can use it as the memory its DMA reaches."""
 
-    def __init__(self, arch: str, model: str | None = None) -> None:
+    def __init__(
+        self,
+        arch: str,
+        model: str | None = None,
+        note: Note = lambda outcome: None,
+    ) -> None:
         if arch not in ARCHITECTURES:
             raise ValueError(f"no architecture {arch}: {' or '.join(ARCHITECTURES)}")
         model = model or DEFAULT_MODELS[arch]
         if (arch, model) not in MODELS:
             known = " or ".join(name for each, name in MODELS if each == arch)
             raise ValueError(f"no {arch} model {model}: {known}")
+        self.note = note
         # Whether a hook was added that code translated before it does not call.
         self.hooked = False
         self.names = NAMES[arch]
@@ -164,7 +172,9 @@ class Cpu:
         except (unicorn.UcError, Unmapped) as e:
             outcome = emu.Outcome(emu.End.FAULTED, self.read("pc"), f"UcError {e}")
         thumb = "cpsr" in self.names and self.read("cpsr") & emu.THUMB
-        return outcome._replace(resume=outcome.pc | (1 if thumb else 0))
+        outcome = outcome._replace(resume=outcome.pc | (1 if thumb else 0))
+        self.note(outcome)
+        return outcome
 
     def stop(self) -> None:
         """End the run, from anything it calls."""
@@ -181,6 +191,11 @@ class Emulator:
     """
 
     @property
+    def faulted(self) -> bool:
+        """Whether a fault ended the last run of any CPU."""
+        return emu.End.FAULTED in self.ends
+
+    @property
     def interrupted(self) -> bool:
         """Whether the user asked for the run to end."""
         return emu.INTERRUPTED.is_set()
@@ -190,10 +205,18 @@ class Emulator:
     ) -> None:
         self.every, self.first = every, first
         self.started = False
+        # What ended the last run of each CPU.
+        self.ends: list[emu.End | None] = []
 
     def cpu(self, arch: str, *, model: str | None = None) -> Cpu:
         """A CPU with nothing mapped: `arch` is `arm` or `arm64`."""
-        cpu = Cpu(arch, model)
+        number = len(self.ends)
+        self.ends.append(None)
+
+        def note(outcome: emu.Outcome) -> None:
+            self.ends[number] = outcome.end
+
+        cpu = Cpu(arch, model, note)
         self.every(cpu.probes)
         if not self.started:
             self.first(cpu.probes)

@@ -3,10 +3,56 @@
 Boot real ARM firmware on a board you write in Python.
 
 [Unicorn](https://www.unicorn-engine.org/) runs ARM instructions, and that is about all it does.
-A boot ROM or a bootloader needs more of its core than that. bootbench adds it.
+A boot ROM or a bootloader needs more of its core than that. bootbench adds it,
+so what you write is only the board: where its memory is, and what its registers answer.
+
+```python
+# board.py
+import struct
+
+PROGRAM = struct.pack(
+    "<4I",
+    0xE3A00201,  # mov r0, #0x10000000
+    0xE3A01021,  # mov r1, #'!'
+    0xE5801000,  # str r1, [r0]
+    0xEAFFFFFE,  # b .
+)
+
+
+class Uart:
+    start, size = 0x10000000, 0x1000
+
+    def read(self, offset, size):
+        return 0
+
+    def write(self, offset, size, value):
+        print(chr(value))
+
+
+def run(emulator, options):
+    cpu = emulator.cpu("arm")
+    cpu.map_ram(0x80000000, 0x100000)
+    cpu.map_registers(Uart())
+    cpu.mem_write(0x80000000, PROGRAM)
+    print(cpu.run(0x80000000, code=[(0x80000000, len(PROGRAM))], seconds=5))
+    cpu.report()  # what the probes kept
+```
+
+```console
+$ bootbench run --machine board.py
+!
+parked at 0x8000000c: a branch to itself
+```
 
 It is for the ARM A profile, 32-bit and 64-bit: the application processors that boot Linux. It does
 not run Cortex-M or big-endian code.
+
+## What it adds to Unicorn
+
+| Unicorn alone | bootbench |
+| --- | --- |
+| has one CPU, which does not change its width | 32-bit and 64-bit CPUs that share memory and hand over to each other |
+| gives raw hooks | probes: who wrote there, what a call was given, the last instructions |
 
 **Use QEMU when it has your board**, or when you only want to run Linux: it is faster and more
 complete. **Use [Renode](https://renode.io/)** for a microcontroller, or for several devices that
@@ -14,9 +60,17 @@ talk to each other. **Use [Qiling](https://qiling.io/)** to run a program of an 
 without its kernel. **Use Unicorn by itself** to run one function. bootbench is for firmware whose
 board nobody has modeled, when you want to boot it, watch it and change it.
 
+When bootbench lacks something that Unicorn has, `cpu.uc` is the Unicorn instance.
+
 ## Setup
 
-You need macOS or Linux, and [uv](https://docs.astral.sh/uv/).
+You need macOS or Linux, and [uv](https://docs.astral.sh/uv/). This installs the command:
+
+```sh
+uv tool install git+https://github.com/bboe/bootbench
+```
+
+The examples and the tests need a clone, where `uv run bootbench` is the command:
 
 ```sh
 git clone https://github.com/bboe/bootbench
@@ -26,6 +80,43 @@ uv run pytest
 
 On a computer with an arm64 CPU, some 32-bit NEON code ends the whole program with `SIGILL`. That
 is a fault of Unicorn 2.1.4, and [`vendor/unicorn`](vendor/unicorn/README.md) has a build without it.
+
+## Examples
+
+**[`hello.py`](examples/hello.py)** is the smallest board: a CPU, some memory and a serial port.
+Start here to write your own.
+
+```console
+$ uv run bootbench run --machine examples/hello.py
+hello from an emulated board
+parked at 0x80000018: a branch to itself
+```
+
+## Probes
+
+They work with any machine. Each can be given again, and goes on every CPU of the run, but for
+`--stub` and `--trace`, which go on the first. `--watch` and `--trace` print what they kept when the
+machine calls `cpu.report()`. Addresses are hex.
+
+| option | does |
+| --- | --- |
+| `--wrote ADDR[-END]` | report every write there, with the pc that made it |
+| `--read ADDR[-END]` | the same for reads: the first three of each address |
+| `--peek ADDR` | report `lr` and the first six arguments each time an address is reached |
+| `--watch ADDR` | count how often an address is reached |
+| `--stub ADDR=VALUE` | replace a function with `return VALUE` |
+| `--trace N` | keep the last N program counters and print them at the end |
+
+`--trace` makes a run many times slower, as it stops at every instruction. `--wrote` and `--read`
+cost less, and the others next to nothing.
+
+Ctrl-C ends a run early, and it still prints its report. A second Ctrl-C ends the program. The
+command fails when the last run of any CPU ended at a fault.
+
+## Writing a machine
+
+A machine is a module, or a Python file, with `run(emulator, options)`. It needs to import
+nothing of bootbench. [docs/machines.md](docs/machines.md) lists what it is given.
 
 ## Limits
 

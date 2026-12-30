@@ -10,6 +10,7 @@ uv sync
 uv run pytest --cov
 uv run pyright
 uvx pre-commit run --all-files
+uv run bootbench run --machine examples/hello.py
 ```
 
 ## Rules
@@ -17,7 +18,8 @@ uvx pre-commit run --all-files
 - **Know no board.** What knows a vendor or a part goes in a machine, and not here.
   What any ARM machine could use goes here.
 - **A machine needs to import nothing of this package.** It goes by the names in
-  `docs/machines.md`. A change to one of them breaks other people's machines.
+  `docs/machines.md`. A change to one of them breaks other people's machines. The examples import
+  `Emulator` only to annotate `run`.
 - **Never commit firmware.** `.gitignore` covers `*.img` and `*.bin`.
 
 ## Working on it
