@@ -114,6 +114,20 @@ pc=0x80000028
 register 0x10000014 was read 1 times
 ```
 
+A TOML file gives a machine and its options, so that they need not be typed:
+
+```toml
+machine = "examples/firmware.py"
+
+[options]
+at = "80000000"
+image = "fw.bin"
+```
+
+```sh
+uv run bootbench run fw.toml uart=10000000
+```
+
 ## Probes
 
 They work with any machine. Each can be given again, and goes on every CPU of the run, but for

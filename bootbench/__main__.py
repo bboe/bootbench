@@ -1,10 +1,13 @@
 """Run a machine, a module that knows a board, on CPUs this package gives it.
 
     bootbench run --machine MODULE [probes] [NAME=VALUE ...]
+    bootbench run FILE.toml [probes] [NAME=VALUE ...]
 
-MODULE is a module's name, or the path of a Python file. Each NAME=VALUE is an option of
-the machine. One given again adds a value. `run --machine MODULE --help` lists what that
-machine takes.
+MODULE is a module's name, or the path of a Python file. A TOML file names it in `machine`,
+and gives the machine's options in the table `options`. A `machine` that is a Python file is
+found from the TOML file's folder. Each NAME=VALUE is an option of the machine, and takes the
+place of the file's. One given again adds a value.
+`run --machine MODULE --help` lists what that machine takes.
 """
 
 import argparse
@@ -15,6 +18,7 @@ import os
 import signal
 import sys
 import threading
+import tomllib
 from collections.abc import Sequence
 from pathlib import Path
 from types import FrameType, ModuleType
@@ -23,6 +27,9 @@ from typing import Any
 from . import emu
 from .emulator import Emulator
 from .probes import Probes
+
+# What a TOML file gives an option.
+type Toml = dict[str, Any] | list[Any] | str | float
 
 
 def catch_interrupts() -> None:
@@ -94,9 +101,15 @@ def main(argv: Sequence[str] | None = None) -> None:
         parser().print_help()
         return
     args = parser().parse_intermixed_args(argv)
-    options, name = named(args.words), args.machine
+    words = list(args.words)
+    name: str | None = None
+    options: dict[str, list[str]] = {}
+    if words and "=" not in words[0]:
+        name, options = read(Path(words.pop(0)))
+    options |= named(words)
+    name = args.machine or name
     if name is None and not args.help:
-        raise SystemExit("name a machine: --machine MODULE")
+        raise SystemExit("name a machine: --machine MODULE, or a file that has one")
     machine = None if name is None else load(name)
     if args.help:
         parser().print_help()
@@ -141,7 +154,7 @@ def parser() -> argparse.ArgumentParser:
         description=__doc__,
         formatter_class=argparse.RawDescriptionHelpFormatter,
         prog="bootbench",
-        usage="%(prog)s run --machine MODULE [probes] [NAME=VALUE ...]",
+        usage="%(prog)s run [FILE.toml] [--machine MODULE] [probes] [NAME=VALUE ...]",
     )
     out.add_argument("command", choices=["run"], help=argparse.SUPPRESS)
     out.add_argument("words", help=argparse.SUPPRESS, nargs="*")
@@ -200,6 +213,29 @@ def probe_first(probes: Probes, args: argparse.Namespace) -> None:
         probes.stub(at, value)
 
 
+def read(path: Path) -> tuple[str | None, dict[str, list[str]]]:
+    """The machine that the file at `path` names, if it does, and the options it gives."""
+    if path.suffix == ".py":
+        raise SystemExit(f"{path} is a machine: --machine {path}")
+    try:
+        contents = tomllib.loads(path.read_text())
+    except OSError as e:
+        raise SystemExit(f"{path}: {e.strerror}") from None
+    except ValueError as e:
+        raise SystemExit(f"{path}: {e}") from None
+    if unknown := sorted(contents.keys() - {"machine", "options"}):
+        raise SystemExit(f"{path}: {', '.join(unknown)}: only `machine` and `options` go here")
+    options: Toml = contents.get("options", {})
+    if not isinstance(options, dict):
+        raise SystemExit(f"{path}: `options` is a table")
+    machine: Toml | None = contents.get("machine")
+    if not isinstance(machine, str | None):
+        raise SystemExit(f"{path}: `machine` is a name, in quotes")
+    if machine is not None and machine.endswith(".py"):
+        machine = str(path.parent / machine)
+    return machine, {name: strings(value) for name, value in options.items()}
+
+
 def span(value: str) -> tuple[int, int]:
     """`START-END`, hex, as an inclusive range, or `ADDR` for the word there."""
     start, _, end = value.partition("-")
@@ -208,6 +244,13 @@ def span(value: str) -> tuple[int, int]:
     if hi < lo:  # Unicorn would take it as every address
         raise ValueError
     return lo, hi
+
+
+def strings(value: Toml) -> list[str]:
+    """What a file gives an option, as a command line would: a word for each value."""
+    if isinstance(value, list):
+        return [word for item in value for word in strings(item)]
+    return [str(value).lower() if isinstance(value, bool) else str(value)]
 
 
 if __name__ == "__main__":

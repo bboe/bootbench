@@ -35,6 +35,36 @@ def board(monkeypatch):
     return board
 
 
+@pytest.mark.parametrize(
+    ("text", "said"),
+    [
+        ("machine =", "Invalid value"),
+        ("probes = 1", "probes: only"),
+        ("options = 1", "a table"),
+        ("machine = 5", "is a name"),
+    ],
+)
+def test_a_bad_file_is_refused(text, said, tmp_path):
+    (tmp_path / "bad.toml").write_text(text)
+    with pytest.raises(SystemExit, match=said):
+        command.main(["run", str(tmp_path / "bad.toml")])
+
+
+def test_a_file_names_the_machine_and_its_options(board, tmp_path):
+    path = tmp_path / "board.toml"
+    path.write_text(
+        'machine = "board"\n[options]\nfrom = "rom"\nfuses = ["1=2", "3=4"]\nn = 5\nquiet = true\n'
+    )
+    command.main(["run", str(path), "from=ram", "more=a=b"])
+    assert board.options == {
+        "from": ["ram"],
+        "fuses": ["1=2", "3=4"],
+        "more": ["a=b"],
+        "n": ["5"],
+        "quiet": ["true"],
+    }
+
+
 def test_a_file_that_is_missing_is_named(board):
     board.run = lambda emulator, options: Path("no/such/image").read_bytes()
     with pytest.raises(SystemExit, match="no/such/image: No such file"):
@@ -60,7 +90,8 @@ def test_a_machine_file_can_import_what_is_beside_it(tmp_path, capsys, monkeypat
         "def run(emulator, options):\n"
         "    print(Board(beside_a_board.NAME).name)\n"
     )
-    command.main(["run", "--machine", str(tmp_path / "board.py")])
+    (tmp_path / "board.toml").write_text('machine = "board.py"\n')
+    command.main(["run", str(tmp_path / "board.toml")])
     assert capsys.readouterr().out == "found\n"
 
 
@@ -94,6 +125,8 @@ def test_a_run_that_a_fault_ends_fails(board):
         (["--machine", "board", "a=1", "b"], "b: not NAME=VALUE"),
         (["--machine", "no/such/file.py"], "no file no/such/file.py"),
         (["--machine", "./board"], "no module ./board"),
+        (["no/such/file.toml"], "no/such/file.toml: No such file"),
+        (["examples/hello.py"], "--machine examples/hello.py"),
     ],
 )
 def test_a_run_that_cannot_start_says_why(words, said, board):
