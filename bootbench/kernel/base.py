@@ -164,6 +164,7 @@ class Kernel(abc.ABC):
         self.log.poll()
         if self.reset:
             return False
+        self.update_hooks()
         self.devices.tick()
         self._raise_lines()
         if self.exceptions.pc() in self.exits or self.gic.waiting() or self.stop.asked_for:
@@ -201,6 +202,14 @@ class Kernel(abc.ABC):
     @abc.abstractmethod
     def unmask_exits(self) -> frozenset[int]:
         """The virtual address past each instruction that can unmask IRQs."""
+
+    @abc.abstractmethod
+    def update_hooks(self) -> None:
+        """Change what is hooked, as the kernel's progress calls for.
+
+        A hook added or deleted inside a hook disturbs Unicorn's run. So hooks change
+        here, between slices.
+        """
 
     def wake(self) -> bool:
         """Wait, with the core powered down, for what wakes it; False when nothing can.
