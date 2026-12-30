@@ -88,6 +88,7 @@ core's MIDR reads.
 | `access(pc)` | answers an undefined trap at `pc`. False when that is no register move |
 | `take_smc(pc)` | takes an SMC that returns to `pc` into the firmware's vectors, on the stack `sp`. Set `sp` at each `eret` |
 | `enter_vector(pc, spsr)` | the same, for an SMC that another CPU made |
+| `reset()` | does what a reset of the core does |
 | `word(address)`, `skipped` | the instruction there, and how often each access was answered |
 
 ## A kernel
@@ -122,6 +123,7 @@ The kernel runs in slices, on the machine's loop:
 - `kernel.deliver(trap)`, from `on_exception`, takes an exception into the kernel's vectors.
 - `kernel.resume(idle)`, after each slice, is False when the kernel cannot go on. `idle` is whether
   the slice ended early.
+- `kernel.wake()`, in place of a slice when firmware powered the core down, waits for what wakes it.
 - `kernel.poll_log()` prints what is new in the kernel's log, and `kernel.detach()` ends the run. The
   log is found in memory for Linux before 5.10. A later kernel has to print to a UART.
 

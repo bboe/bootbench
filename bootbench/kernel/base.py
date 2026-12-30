@@ -202,6 +202,28 @@ class Kernel(abc.ABC):
     def unmask_exits(self) -> frozenset[int]:
         """The virtual address past each instruction that can unmask IRQs."""
 
+    def wake(self) -> bool:
+        """Wait, with the core powered down, for what wakes it; False when nothing can.
+
+        A line a device holds high wakes it at once, enabled at the GIC or not: a
+        kernel can mask every IRQ at the GIC before deep idle, and the power
+        controller wakes the core by the line itself. The kernel unmasks them
+        again once it runs. Otherwise the next timer event wakes it, and the
+        counter jumps to it, as for a `wfi`.
+        """
+        self.log.poll()
+        self.devices.tick_timers()
+        if self.gic.lines:
+            return True
+        if not self._skip_to_event():
+            print(
+                f"KERNEL| the core powered down with no timer armed: "
+                f"CTL {self.timer.ctl:#x}, lines {sorted(self.gic.lines)}"
+            )
+            return False
+        self.devices.tick_timers()
+        return True
+
     def wire_devices(self, wire: Wire) -> None:
         """Have the machine put the devices that the kernel's tree names on this core."""
         self.devices = wire(

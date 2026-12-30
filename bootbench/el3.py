@@ -207,6 +207,16 @@ class El3:
         self.set_operand(self.word(addr), value)
         self.uc.reg_write(A.UC_ARM64_REG_PC, addr + 4)
 
+    def reset(self) -> None:
+        """What a reset of the core does to EL3.
+
+        It clears the registers BL31 keeps here, SCTLR_EL3's MMU bit among them,
+        which TF-A asserts is off before it turns its MMU on. Its warm entry sets
+        each again, and restores the EL1 state it saved.
+        """
+        self.registers.clear()
+        self.uc.reg_write(A.UC_ARM64_REG_PSTATE, EL1H_MASKED)
+
     def set_operand(self, word: int, value: int) -> None:
         """Write the general register `word` names; a write to xzr is dropped."""
         if (n := word & XT) < len(XREGS):

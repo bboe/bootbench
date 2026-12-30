@@ -85,10 +85,18 @@ def run(kernel, begin):
         begin = kernel.exceptions.pc()
 
 
+def test_a_device_line_wakes_a_powered_down_core_though_it_is_not_enabled():
+    kernel = make_kernel()
+    kernel.signal(40, True)
+    assert kernel.stop.asked_for
+    assert kernel.wake()
+
+
 def test_a_kernel_with_no_timer_armed_cannot_go_on_from_idle(capsys):
     kernel = make_kernel()
     assert not kernel.resume(idle=True)
     assert "KERNEL| idle with no timer armed" in capsys.readouterr().out
+    assert not kernel.wake()
 
 
 def test_a_timer_interrupt_is_taken_where_the_kernel_unmasks_it():
@@ -113,21 +121,21 @@ def test_a_timer_that_is_no_longer_due_leaves_no_interrupt_pending():
     assert kernel.gic.pending == []
 
 
-def test_an_idle_kernel_wakes_by_a_timer_of_the_boards():
-    kernel = make_kernel()
-    before = kernel.timer.counter()
-    kernel.devices.due = before + RATE  # a second from now
-    assert kernel.resume(idle=True)
-    assert kernel.timer.counter() - before >= RATE
-    assert kernel.gic.lines == {TIMER_LINE}
-
-
 def test_an_image_with_no_header_has_no_exits(capsys):
     cpu = make_cpu64()
     cpu.mem_write(TREE, make_tree())
     kernel = model(cpu)
     assert kernel.unmask_exits() == frozenset()
     assert "no arm64 Image header with a size" in capsys.readouterr().out
+
+
+def test_deep_idle_wakes_by_a_timer_of_the_boards():
+    kernel = make_kernel()
+    before = kernel.timer.counter()
+    kernel.devices.due = before + RATE  # a second from now
+    assert kernel.wake()
+    assert kernel.timer.counter() - before >= RATE
+    assert kernel.gic.lines == {TIMER_LINE}
 
 
 @pytest.mark.parametrize(("rate", "expected"), [(None, 62_500_000), (RATE, RATE)])

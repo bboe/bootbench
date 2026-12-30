@@ -41,6 +41,16 @@ def test_a_read_answers_what_was_written_and_0_before():
     assert el3.skipped.total() == 3
 
 
+def test_a_reset_clears_the_registers():
+    el3 = finish(
+        0xD51ED041,  # msr tpidr_el3, x1
+        PARK,
+    )
+    assert el3.registers
+    el3.reset()
+    assert not el3.registers
+
+
 def test_a_return_to_el2_enters_at_el1_in_the_same_stack_mode(capsys):
     el3 = finish(
         0x100000A1,  # adr x1, .+0x14
