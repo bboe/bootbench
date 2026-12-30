@@ -4,7 +4,15 @@ from collections.abc import Callable, Iterator, Sequence
 from typing import Any
 
 UC_ARCH_ARM64: int
+UC_HOOK_CODE: int
+UC_HOOK_MEM_READ: int
+UC_HOOK_MEM_UNMAPPED: int
+UC_HOOK_MEM_WRITE: int
 UC_PROT_ALL: int
+
+# What each kind of hook calls, by what it is given.
+type _OnBlock = Callable[[Uc, int, int, Any], object]
+type _OnMemory = Callable[[Uc, int, int, int, int, Any], object]
 
 class Uc:
     def ctl_exits_enabled(self, enable: bool) -> None: ...
@@ -14,6 +22,16 @@ class Uc:
     def ctl_set_exits(self, exits: Sequence[int]) -> None: ...
     def emu_start(self, begin: int, until: int, timeout: int = 0, count: int = 0) -> None: ...
     def emu_stop(self) -> None: ...
+    def hook_add(
+        self,
+        htype: int,
+        callback: _OnBlock | _OnMemory,
+        user_data: Any = None,
+        begin: int = 1,
+        end: int = 0,
+        aux1: int = 0,
+        aux2: int = 0,
+    ) -> int: ...
     def mem_map_ptr(self, address: int, size: int, perms: int, ptr: int) -> None: ...
     def mem_read(self, address: int, size: int) -> bytearray: ...
     def mem_regions(self) -> Iterator[tuple[int, int, int]]: ...
@@ -29,3 +47,4 @@ class Uc:
     ) -> None: ...
     # An `int` for every register but the vector and coprocessor ones, whose value is a tuple.
     def reg_read(self, reg_id: int, aux: Any = None) -> Any: ...
+    def reg_write(self, reg_id: int, value: Any) -> None: ...
