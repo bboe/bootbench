@@ -9,6 +9,7 @@ import re
 import struct
 from typing import NamedTuple
 
+from ..cpu import CPSR_I, register
 from .timer import TimerRegister
 
 # The virtual timer's registers as an MRS or MSR hook names them, (op0, op1,
@@ -27,11 +28,66 @@ MSR, READS = 0xD5100000, 1 << 21
 UNMASK = re.compile(rb"\xff[\x42\x43\x46\x47\x4a\x4b\x4e\x4f]\x03\xd5|[\x20-\x3f]\x42\x1b\xd5")
 
 
+class TimerOp(NamedTuple):
+    """An ARM instruction that reaches the virtual timer, with the condition field always."""
+
+    word: int
+    mask: int
+    register: TimerRegister
+    reads: bool
+    # Whether it moves 64 bits: Rt is bits 15:12, and Rt2 of a 64-bit move bits 19:16.
+    wide: bool
+
+
+# `mcr` and `mrc p15, 0, rt, c14, c3, 1` are CNTV_CTL, `c14, c3, 0` CNTV_TVAL;
+# `mcrr` and `mrrc p15, 3, rt, rt2, c14` CNTV_CVAL, and `mrrc p15, 1, rt, rt2, c14`
+# CNTVCT.
+TIMER_OPS = (
+    TimerOp(0xEE0E0F33, 0xFFFF0FFF, "ctl", reads=False, wide=False),
+    TimerOp(0xEE1E0F33, 0xFFFF0FFF, "ctl", reads=True, wide=False),
+    TimerOp(0xEE0E0F13, 0xFFFF0FFF, "tval", reads=False, wide=False),
+    TimerOp(0xEE1E0F13, 0xFFFF0FFF, "tval", reads=True, wide=False),
+    TimerOp(0xEC400F3E, 0xFFF00FFF, "cval", reads=False, wide=True),
+    TimerOp(0xEC500F3E, 0xFFF00FFF, "cval", reads=True, wide=True),
+    TimerOp(0xEC500F1E, 0xFFF00FFF, "count", reads=True, wide=True),
+)
+
+
+class TimerSite32(NamedTuple):
+    """One access to the virtual timer, and the CPU registers it moves: `high` for a 64-bit one."""
+
+    register: TimerRegister
+    reads: bool
+    low: int
+    high: int | None
+
+
 class TimerSite64(NamedTuple):
     """The address of one MRS or MSR of the virtual timer."""
 
     address: int
     reads: bool
+
+
+def sites32(image: bytes, base: int) -> tuple[dict[int, TimerSite32], tuple[int, ...]]:
+    """What a 32-bit kernel's `image` at `base` holds, by address.
+
+    Return each access to the virtual timer, and the address past each instruction
+    that can unmask IRQs.
+    """
+    timer: dict[int, TimerSite32] = {}
+    unmasks: list[int] = []
+    for i, (word,) in enumerate(struct.iter_unpack("<I", image[: len(image) // 4 * 4])):
+        at = base + 4 * i
+        if unmasks32(word):
+            unmasks.append(at + 4)
+            continue
+        for op in TIMER_OPS:
+            if word & op.mask == op.word:
+                low = register(word >> 12 & 0xF)
+                high = register(word >> 16 & 0xF) if op.wide else None
+                timer[at] = TimerSite32(op.register, op.reads, low, high)
+    return timer, tuple(unmasks)
 
 
 def timer_sites64(image: bytes, base: int) -> tuple[TimerSite64, ...]:
@@ -50,3 +106,16 @@ def timer_sites64(image: bytes, base: int) -> tuple[TimerSite64, ...]:
 def unmask_sites64(image: bytes, base: int) -> tuple[int, ...]:
     """The address past each instruction that can unmask I in a 64-bit kernel's `image` at `base`."""
     return tuple(base + m.end() for m in UNMASK.finditer(image) if m.start() % 4 == 0)
+
+
+def unmasks32(word: int) -> bool:
+    """Whether an ARM instruction can unmask IRQs.
+
+    `msr cpsr_c, rN` or any `msr cpsr` that writes the control field, an `msr
+    cpsr_c, #imm` that leaves I clear, and `cpsie` with I among its bits.
+    """
+    if word & 0xFFB0FFF0 == 0xE120F000 and word >> 16 & 1 and not word >> 22 & 1:
+        return True
+    if word & 0xFFFFFF00 == 0xE321F000 and not word & CPSR_I:
+        return True
+    return word & 0xFFFDFE20 == 0xF1080000 and bool(word & CPSR_I)
