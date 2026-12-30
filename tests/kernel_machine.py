@@ -1,17 +1,64 @@
-"""Page tables for a kernel test, and the CPU to run on them. No address here is a part's."""
+"""A made-up machine for a kernel test: a device tree, page tables and the CPUs to run on them.
+
+No address or interrupt number here is a part's.
+"""
 
 import struct
 
 import unicorn.arm64_const as A64
 
-from bootbench import sysregs
+from bootbench import fdt, sysregs
 from bootbench.emulator import Cpu
+from bootbench.fdt import cells
 
 RAM, RAM_SIZE = 0x40000000, 0x100000
+MMIO = 0x10000000
+MMIO_SIZE = 0x300000
+GICD, GICC, RESET = MMIO + 0x200000, MMIO + 0x210000, MMIO + 0x7000
+# Where each machine keeps its device tree and its page tables.
+TREE, TABLES = RAM + 0x90000, RAM + 0x80000
+# The virtual timer is PPI 11 in the tree, so its interrupt ID is 27.
+RATE, TIMER_IRQ = 13_000_000, 27
 # Where the tables map the first byte of RAM a second time, as a kernel does.
 HIGH64 = 0xFFFFFF8040000000
-# Where the page tables are.
-TABLES = RAM + 0x80000
+
+
+class Board:
+    """The registers of a board: a word at `RESET` that ends the run."""
+
+    start, size = MMIO, MMIO_SIZE
+
+    def __init__(self, cpu):
+        self.core = None
+        self.detached = False
+        self.models = []
+        cpu.map_registers(self)
+
+    def attach(self, base, size, model):
+        self.models.append((base - MMIO, size, model))
+
+    def detach(self):
+        self.detached = True
+
+    def read(self, offset, size):
+        for base, length, model in self.models:
+            if base <= offset < base + length:
+                return model.read(offset - base, size) or 0
+        return 0
+
+    def tick(self):
+        pass
+
+    def wire(self, core):
+        self.core = core
+        return self
+
+    def write(self, offset, size, value):
+        if offset == RESET - MMIO:
+            self.core.reset()
+        for base, length, model in self.models:
+            if base <= offset < base + length:
+                model.write(offset - base, size, value)
 
 
 class Tables64:
@@ -57,3 +104,25 @@ def make_cpu64():
     cpu.mem_map(RAM, RAM_SIZE)
     cpu.write("pstate", sysregs.EL1H_MASKED)
     return cpu
+
+
+def make_tree(**nodes):
+    """A kernel's device tree: two CPUs, the GIC, the timer, and each node given."""
+    cpu = {"device_type": b"cpu\0"}
+    return fdt.build(
+        {
+            "cpus": {"cpu@0": cpu, "cpu@1": cpu},
+            "gic": {"compatible": b"arm,gic-400\0", "reg": reg(GICD) + reg(GICC)},
+            "timer": {
+                "clock-frequency": cells(RATE),
+                "compatible": b"arm,armv8-timer\0",
+                "interrupts": cells(1, 13, 8, 1, 14, 8, 1, TIMER_IRQ - 16, 8, 1, 10, 8),
+            },
+            **nodes,
+        }
+    )
+
+
+def reg(base, size=0x1000):
+    """One `reg` entry: two cells of address and two of size."""
+    return cells(0, base, 0, size)

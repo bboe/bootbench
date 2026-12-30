@@ -52,7 +52,7 @@ While a register is answered, `pc` reads as the start of the block of code that 
 | `stop()` | ends the run, from anything that it calls |
 | `on_address(address, act, end=None)` | calls `act(address)` each time the CPU gets there, or to any address up to `end` |
 | `on_block(start, end, act)` | calls `act(address)` for each block that starts in the range |
-| `on_exception(act)` | calls `act(trap)` for each exception. The CPU does not take it. A trap is a number, with `smc` and, on a 64-bit CPU, `undefined`. On a 32-bit one an undefined instruction ends the run as a fault |
+| `on_exception(act)` | calls `act(trap)` for each exception. The CPU does not take it: only a kernel, below, has vectors. A trap is a number, with `smc` and, on a 64-bit CPU, `undefined`. On a 32-bit one an undefined instruction ends the run as a fault |
 | `report()` | prints what the probes kept: `--watch` and `--trace` show nothing without it |
 | `report_unmapped()` | has an access that nothing maps printed as it ends the run |
 
@@ -89,6 +89,38 @@ core's MIDR reads.
 | `enter_vector(pc, spsr)` | the same, for an SMC that another CPU made |
 | `word(address)`, `skipped` | the instruction there, and how often each access was answered |
 
+## A kernel
+
+`cpu.kernel64(tree, entry, attach=..., wire=...)` models what a Linux kernel needs of its core:
+exceptions, a GICv2 and the virtual timer, at the addresses that its device tree gives.
+
+- `attach(base, size, model)` puts a model on the board's registers. The kernel puts its own
+  interrupt controller there. A model has `read` and `write`, as registers do.
+- `wire(core)` returns the board's devices.
+
+| `core` has | |
+| --- | --- |
+| `memory` | what a DMA reaches |
+| `nodes` | the device tree's nodes, by path. `first(text)` and `matching(text)` find them by `compatible`, and each has `base()` and `cells(name)` |
+| `signal(irq, level)` | drives an interrupt |
+| `pc()` | where the kernel is |
+| `stop()` | ends the slice |
+| `reset()` | ends the run, as the board's own reset does |
+
+| the devices have | |
+| --- | --- |
+| `tick()` | do their own work, between two slices |
+| `detach()` | the run is over |
+
+The kernel runs in slices, on the machine's loop:
+
+- `cpu.run` with `at_block=True`, for `kernel.slice` seconds.
+- `kernel.deliver(trap)`, from `on_exception`, takes an exception into the kernel's vectors.
+- `kernel.resume(idle)`, after each slice, is False when the kernel cannot go on. `idle` is whether
+  the slice ended early.
+- `kernel.poll_log()` prints what is new in the kernel's log, and `kernel.detach()` ends the run. The
+  log is found in memory for Linux before 5.10. A later kernel has to print to a UART.
+
 ## How it works
 
 | in `bootbench/` | holds |
@@ -101,5 +133,8 @@ core's MIDR reads.
 | `ram.py`, `window.py` | memory that CPUs share, and registers |
 | `cpu.py`, `cp15.py`, `sysregs.py` | what Unicorn's CPUs lack |
 | `el3.py` | EL3, for firmware that runs there. Unicorn runs it at EL1, so each access to an EL3 register traps and is answered |
-| `kernel/` | a kernel's exceptions, its interrupt controller and its timer |
+| `kernel/` | a kernel in slices, its exceptions, its interrupt controller and its timer |
 | `fdt.py`, `printk.py` | a device tree, and a kernel's log |
+
+Unicorn keeps no time. A kernel gets a counter that follows the computer's clock, more slowly.
+When the kernel idles, the counter jumps to the next timer event.

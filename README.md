@@ -3,7 +3,7 @@
 Boot real ARM firmware on a board you write in Python.
 
 [Unicorn](https://www.unicorn-engine.org/) runs ARM instructions, and that is about all it does.
-A boot ROM or a bootloader needs more of its core than that. bootbench adds it,
+A boot ROM, a bootloader or a Linux kernel needs more of its core than that. bootbench adds it,
 so what you write is only the board: where its memory is, and what its registers answer.
 
 ```python
@@ -51,7 +51,9 @@ not run Cortex-M or big-endian code.
 
 | Unicorn alone | bootbench |
 | --- | --- |
-| cannot be stopped anywhere and run on exactly | stops where a block starts, so that a run goes on in slices |
+| reports an exception to a hook | takes it, for a Linux kernel: its own handlers run, with the fault's address and cause |
+| has no interrupts, and drops writes to its timer's control register | a GICv2 and the virtual timer, for a Linux kernel. An idle one skips to the next event |
+| cannot be stopped anywhere and run on exactly | stops where a block starts, so that a kernel runs in slices |
 | has no EL3 | the registers and the calls that firmware such as TF-A's BL31 needs there |
 | has one CPU, which does not change its width | 32-bit and 64-bit CPUs that share memory and hand over to each other |
 | gives raw hooks | probes: who wrote there, what a call was given, the last instructions |
@@ -169,9 +171,12 @@ nothing of bootbench. [docs/machines.md](docs/machines.md) lists what it is give
 
 ## Limits
 
-- One core runs at a time.
+- Only a Linux kernel takes its exceptions and interrupts. Other code that makes a call with `svc`,
+  or waits for an interrupt, ends the run, or has its machine answer.
+- One core runs at a time. A kernel is shown a device tree with one CPU.
 - Nothing keeps real time, so a run cannot confirm a timing.
 - A 32-bit CPU is a Cortex-A7, and a 64-bit one a Cortex-A57 or Unicorn's `max`.
+- A Linux kernel must use pages of 4 KiB.
 - The caches and EL2 are not modeled.
 - It is no sandbox. Do not run firmware that you expect to attack your computer.
 

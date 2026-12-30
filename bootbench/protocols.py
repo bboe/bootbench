@@ -1,6 +1,20 @@
 """What the emulator asks of the objects a machine gives it."""
 
-from typing import Protocol
+from collections.abc import Callable
+from typing import TYPE_CHECKING, Protocol
+
+if TYPE_CHECKING:
+    from .kernel import Core
+
+
+class Devices(Protocol):
+    """The board around a kernel's core, as the kernel's run drives it."""
+
+    def detach(self) -> None:
+        """The run is over."""
+
+    def tick(self) -> None:
+        """Do the work a device has of its own, between two slices."""
 
 
 class Memory(Protocol):
@@ -9,6 +23,17 @@ class Memory(Protocol):
     def mem_read(self, address: int, size: int) -> bytearray: ...
 
     def mem_write(self, address: int, data: bytes) -> None: ...
+
+
+class RegisterModel(Protocol):
+    """A device's registers, at offsets from its base.
+
+    A read that answers None leaves the register to whatever else answers it.
+    """
+
+    def read(self, offset: int, size: int) -> int | None: ...
+
+    def write(self, offset: int, size: int, value: int) -> None: ...
 
 
 class Registers(Protocol):
@@ -23,3 +48,9 @@ class Registers(Protocol):
     def read(self, offset: int, size: int) -> int | None: ...
 
     def write(self, offset: int, size: int, value: int) -> None: ...
+
+
+# Puts a model on the board: its base, its size and the model.
+type Attach = Callable[[int, int, RegisterModel], None]
+# Builds the devices of a kernel's board on its core.
+type Wire = Callable[["Core"], Devices]

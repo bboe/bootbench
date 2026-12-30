@@ -11,11 +11,11 @@ import unicorn
 import unicorn.arm64_const as A64
 import unicorn.arm_const as A
 
-from . import blockstop, cp15, emu, ram
+from . import blockstop, cp15, emu, kernel, ram
 from .cpu import EXCP_SMC, EXCP_UDEF, THUMB, WarmReset, WideMoves, gicv3_cpu_interface
 from .el3 import El3
 from .probes import Probes
-from .protocols import Registers
+from .protocols import Attach, Registers, Wire
 from .window import map_window
 
 type AddProbes = Callable[[Probes], None]
@@ -151,7 +151,19 @@ class Cpu:
 
     def el3(self, midr: int | None = None) -> El3:
         """What the core keeps at EL3, for a run that starts there: `midr` is its MIDR."""
+        # The self-tests a kernel needs run CPUs of their own: here, and not in the
+        # hook that enters the kernel.
+        kernel.self_test()
         return El3(self.uc, midr)
+
+    def kernel64(self, tree: int, entry: int, *, attach: Attach, wire: Wire) -> kernel.Kernel64:
+        """Model what the 64-bit kernel at `entry` needs, with its device tree at `tree`.
+
+        `attach` puts a model on the machine's registers, and `wire` builds the board's
+        devices.
+        The machine runs it: in slices, with what is `EL3`'s in between.
+        """
+        return kernel.Kernel64(self, tree, entry, attach, wire)
 
     def map_ram(self, start: int, size: int, below: "Cpu | None" = None) -> None:
         """Map DRAM, on the same memory as the CPU `below` when that maps the same DRAM."""

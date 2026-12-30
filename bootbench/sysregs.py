@@ -8,6 +8,7 @@ import unicorn.arm64_const as A
 
 SYSREG = A.UC_ARM64_REG_CP_REG
 
+CNTFRQ_EL0, CNTVCT_EL0 = (14, 0, 3, 3, 0), (14, 0, 3, 3, 2)
 SCTLR_EL1, SPSR_EL1 = (1, 0, 3, 0, 0), (4, 0, 3, 0, 0)
 TCR_EL1, VBAR_EL1 = (2, 0, 3, 0, 2), (12, 0, 3, 0, 0)
 
