@@ -10,7 +10,7 @@ import unicorn
 import unicorn.arm64_const as A64
 import unicorn.arm_const as A
 
-from . import emu, ram
+from . import cp15, emu, ram
 from .cpu import THUMB, WarmReset, WideMoves, gicv3_cpu_interface
 from .probes import Probes
 from .protocols import Registers
@@ -52,6 +52,11 @@ NAMES = {
 # As `emu.NOWHERE`, for a 64-bit run.
 NOWHERE64 = 0xFFFFFFFFFFFFFFF0
 PAGE = 0x1000
+# The system registers a machine names, which Unicorn reads by their encoding.
+SYSTEM: dict[str, tuple[int, dict[str, cp15.Cp15]]] = {
+    "arm": (cp15.CP15, {"sctlr": cp15.SCTLR, "ttbr0": cp15.TTBR0}),
+    "arm64": (A64.UC_ARM64_REG_CP_REG, {}),
+}
 
 
 class Cpu:
@@ -83,6 +88,7 @@ class Cpu:
         # Whether a hook was added that code translated before it does not call.
         self.hooked = False
         self.names = NAMES[arch]
+        self.system_reg, self.system = SYSTEM[arch]
         self.nowhere = emu.NOWHERE if arch == "arm" else NOWHERE64
         self.uc = uc = unicorn.Uc(ARCHITECTURES[arch], unicorn.UC_MODE_ARM)
         uc.ctl_set_cpu_model(MODELS[arch, model])
@@ -111,9 +117,10 @@ class Cpu:
             if begin < start + size and start <= end:
                 raise ValueError(f"{size:#x} bytes at {start:#x}: {begin:#x}-{end:#x} is mapped")
 
-    def _register(self, name: str) -> int:
-        if (register := self.names.get(name)) is None:
-            raise ValueError(f"no register {name}: {', '.join(self.names)}")
+    def _system(self, name: str) -> cp15.Cp15:
+        if (register := self.system.get(name)) is None:
+            known = ", ".join([*self.names, *self.system])
+            raise ValueError(f"no register {name}: {known}")
         return register
 
     def copy_memory(self, below: "Cpu", regions: Iterable[tuple[int, int]]) -> None:
@@ -182,8 +189,12 @@ class Cpu:
         )
 
     def read(self, name: str) -> int:
-        """The register `name`: `r0`, `x0`, `sp`, `lr`, `pc`, `cpsr`, `pstate`."""
-        value: int = self.uc.reg_read(self._register(name))
+        """The register `name`: `r0`, `x0`, `sp`, `lr`, `pc`, `cpsr`, `pstate`, `sctlr`."""
+        value: int = (
+            self.uc.reg_read(self.names[name])
+            if name in self.names
+            else self.uc.reg_read(self.system_reg, self._system(name))
+        )
         return value
 
     def report(self) -> None:
@@ -229,7 +240,10 @@ class Cpu:
         self.uc.emu_stop()
 
     def write(self, name: str, value: int) -> None:
-        self.uc.reg_write(self._register(name), value)
+        if name in self.names:
+            self.uc.reg_write(self.names[name], value)
+        else:
+            self.uc.reg_write(self.system_reg, (*self._system(name), value))
 
 
 class Emulator:

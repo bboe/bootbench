@@ -41,7 +41,7 @@ Each range that is mapped is whole pages of 0x1000, and free. Anything else is a
 | registers | |
 | --- | --- |
 | `map_registers(registers)` | gives a range to an object with `start`, `size`, `read(offset, size)` and `write(offset, size, value)`. A read that returns None reads 0 |
-| `read(name)`, `write(name, value)` | reach the CPU's own: `r0`-`r12`, `sp`, `lr`, `pc`, `cpsr` and `spsr`, or `x0`-`x30`, `sp`, `pc`, `pstate` and `cpacr_el1` |
+| `read(name)`, `write(name, value)` | reach the CPU's own: `r0`-`r12`, `sp`, `lr`, `pc`, `cpsr`, `spsr`, `sctlr` and `ttbr0`, or `x0`-`x30`, `sp`, `pc`, `pstate` and `cpacr_el1` |
 
 While a register is answered, `pc` reads as the start of the block of code that reached it.
 
@@ -81,4 +81,4 @@ yours to use.
 | `emu.py` | the run loop |
 | `probes.py` | the debug probes |
 | `ram.py`, `window.py` | memory that CPUs share, and registers |
-| `cpu.py` | what Unicorn's CPUs lack |
+| `cpu.py`, `cp15.py` | what Unicorn's CPUs lack |
