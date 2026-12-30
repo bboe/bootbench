@@ -1,9 +1,22 @@
-"""A CPU with a small program on it, for a test that needs one."""
+"""A CPU with a small program on it, and plain registers, for a test that needs them."""
 
 import struct
 
 import unicorn
 import unicorn.arm_const as A
+
+
+class Words:
+    """A range of registers that each read as what was last written there."""
+
+    def __init__(self, start, size):
+        self.start, self.size, self.values = start, size, {}
+
+    def read(self, offset, size):
+        return self.values.get(offset, 0)
+
+    def write(self, offset, size, value):
+        self.values[offset] = value
 
 
 def make_cpu(*code, at=0x1000):

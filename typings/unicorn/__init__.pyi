@@ -1,6 +1,6 @@
 """The part of Unicorn that bootbench uses, since its own annotations leave types out."""
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import Any
 
 UC_ARCH_ARM64: int
@@ -14,5 +14,14 @@ class Uc:
     def emu_start(self, begin: int, until: int, timeout: int = 0, count: int = 0) -> None: ...
     def emu_stop(self) -> None: ...
     def mem_read(self, address: int, size: int) -> bytearray: ...
+    def mmio_map(
+        self,
+        address: int,
+        size: int,
+        read_cb: Callable[[Uc, int, int, Any], int] | None,
+        read_ud: Any,
+        write_cb: Callable[[Uc, int, int, int, Any], None] | None,
+        write_ud: Any,
+    ) -> None: ...
     # An `int` for every register but the vector and coprocessor ones, whose value is a tuple.
     def reg_read(self, reg_id: int, aux: Any = None) -> Any: ...
