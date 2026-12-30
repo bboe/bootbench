@@ -1,19 +1,26 @@
-"""Run Unicorn until the budget ends or a hook stops it.
+"""Run Unicorn until the budget ends, a hook stops it, or the code parks.
 
-A run is never stopped and started again: Unicorn does not resume a run exactly. A
-stop can land just past a load or store with the PC still at it.
+Code parks on a branch to itself, as a boot ROM does when it gives up. Nothing
+delivers an interrupt to such a loop, so nothing ever leaves it, and a run that
+waited for its budget there would only spend time. Each such instruction in the
+code that a caller names is a Unicorn exit, which is checked when a block is
+translated, so it costs nothing per instruction. A run is never stopped and
+started again: Unicorn does not resume a run exactly. A stop can land just past a
+load or store with the PC still at it.
 """
 
 import contextlib
 import enum
 import gc
+import re
 import threading
 import time
-from collections.abc import Callable, Generator
+from collections.abc import Callable, Generator, Iterable
 from types import FrameType, TracebackType
 from typing import NamedTuple, Self
 
 import unicorn
+import unicorn.arm64_const as A64
 import unicorn.arm_const as A
 
 # The stop of the run in progress.
@@ -23,15 +30,23 @@ CURRENT: list[Callable[[], None]] = []
 INTERRUPTED = threading.Event()
 # An address no code is at, for a 32-bit run with nowhere to stop.
 NOWHERE = 0xFFFFFFFF
+# CPSR's Thumb bit.
+THUMB = 0x20
+# `b .` in each instruction set, with the alignment it is found at.
+TO_SELF = {
+    "arm": (b"\xfe\xff\xff\xea", 4),
+    "arm64": (b"\x00\x00\x00\x14", 4),
+    "thumb": (b"\xfe\xe7", 2),
+}
 
 
 class _Guard:
     """Stops one run, after `seconds` or when `interrupt` asks, and never the next one.
 
-    Unicorn's own timeout can miss a guest that spins in one block, so a timer stops
-    the run too. `cancel` cannot stop a timer that has already fired, so a stop that
-    comes late would land in the caller's next run and end it before it starts. The
-    lock lets the timer stop only this run.
+    Unicorn's own timeout can miss a guest that spins in one block, as an AArch64
+    kernel does, so a timer stops the run too. `cancel` cannot stop a timer that has
+    already fired, so a stop that comes late would land in the caller's next run and
+    end it before it starts. The lock lets the timer stop only this run.
     """
 
     def __enter__(self) -> Self:
@@ -70,6 +85,8 @@ class End(enum.Enum):
     """What ended a run."""
 
     INTERRUPTED = enum.auto()  # `interrupt`
+    MISREAD = enum.auto()  # the bytes of a branch to itself, in the other instruction set
+    PARKED = enum.auto()  # a branch to itself
     REACHED = enum.auto()  # the address it was to run to
     STOPPED = enum.auto()  # its budget, a hook, or a `wfi`: a caller can run it on
 
@@ -85,8 +102,34 @@ class Outcome(NamedTuple):
         return self.text
 
 
+def _find_parks(uc: unicorn.Uc, code: Iterable[tuple[int, int]]) -> set[int]:
+    """Where an instruction in `code` would branch to itself, in any mode of the CPU."""
+    parks: set[int] = set()
+    for start, length in code:
+        data = bytes(uc.mem_read(start, length))
+        for mode in ("arm64",) if _is_arm64(uc) else ("arm", "thumb"):
+            word, align = TO_SELF[mode]
+            found = (start + m.start() for m in re.finditer(re.escape(word), data))
+            parks.update(at for at in found if at % align == 0)
+    return parks
+
+
+def _is_arm64(uc: unicorn.Uc) -> bool:
+    return uc.ctl_get_arch() == unicorn.UC_ARCH_ARM64
+
+
+def _parked(uc: unicorn.Uc, pc: int) -> bool:
+    """Whether the instruction at `pc`, in the mode the CPU is in, branches to itself."""
+    if _is_arm64(uc):
+        mode = "arm64"
+    else:
+        mode = "thumb" if uc.reg_read(A.UC_ARM_REG_CPSR) & THUMB else "arm"
+    word, _ = TO_SELF[mode]
+    return bytes(uc.mem_read(pc, len(word))) == word
+
+
 def _pc(uc: unicorn.Uc) -> int:
-    pc: int = uc.reg_read(A.UC_ARM_REG_PC)
+    pc: int = uc.reg_read(A64.UC_ARM64_REG_PC if _is_arm64(uc) else A.UC_ARM_REG_PC)
     return pc
 
 
@@ -120,8 +163,23 @@ def run(
     until: int,
     seconds: float,
     count: int,
+    code: Iterable[tuple[int, int]],
+    taken: int | None = None,
 ) -> Outcome:
-    """Run from `begin` to `until`; return why the run ended, or raise Unicorn's error."""
+    """Run from `begin` to `until`; return why the run ended, or raise Unicorn's error.
+
+    `code` is `(address, length)` ranges to find parking instructions in. `taken` is
+    an address where a hook gives the CPU to other code, so a branch to itself there
+    does not end the run.
+    """
+    parks = _find_parks(uc, code) - {taken}
+    stops = parks | {until}
+    uc.ctl_exits_enabled(True)
+    # Unicorn checks for an exit when it translates a block, so a block translated
+    # while the exit was not set runs past it.
+    for at in stops - set(uc.ctl_get_exits()):
+        uc.ctl_remove_cache(at, at + 4)
+    uc.ctl_set_exits(sorted(stops))
     started = time.monotonic()
     with _Guard(seconds, uc.emu_stop), _uncollected():
         # Asked here, where an `interrupt` on another thread that comes later finds the run.
@@ -131,6 +189,13 @@ def run(
     took, pc = time.monotonic() - started, _pc(uc)
     if INTERRUPTED.is_set():
         return Outcome(End.INTERRUPTED, pc, "interrupted")
+    if pc in parks:
+        if _parked(uc, pc):
+            return Outcome(End.PARKED, pc, f"parked at {pc:#x}: a branch to itself")
+        # The bytes match in the other instruction set. Resuming is not exact, so
+        # the run ends and says so.
+        text = f"stopped at {pc:#x}, whose bytes read as a branch to itself in the other mode"
+        return Outcome(End.MISREAD, pc, text)
     if pc == until:
         return Outcome(End.REACHED, pc, f"reached {until:#x}")
     if count:

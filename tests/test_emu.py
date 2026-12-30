@@ -1,13 +1,16 @@
 import gc
+import struct
 import threading
 
 import pytest
 import unicorn
+import unicorn.arm64_const as A64
 import unicorn.arm_const as A
 from programs import make_cpu
 
 from bootbench import emu
 
+CODE = [(0x1000, 0x100)]
 # mov r0, #1; add r0, r0, #1; b <the add>
 LOOP = (0xE3A00001, 0xE2800001, 0xEAFFFFFD)
 
@@ -22,27 +25,66 @@ def test_run_collects_no_garbage_until_it_ends():
     uc.hook_add(
         unicorn.UC_HOOK_CODE, lambda *_: collects.append(gc.isenabled()), begin=0x1000, end=0x1000
     )
-    emu.run(uc, 0x1000, 0x1008, 5, 0)
+    emu.run(uc, 0x1000, 0x1008, 5, 0, CODE)
     assert collects == [False]
     assert gc.isenabled()
 
 
+def test_run_ends_at_a_park():
+    uc = make_cpu(0xE3A00001, 0xEAFFFFFE)  # mov r0, #1; b .
+    outcome = emu.run(uc, 0x1000, emu.NOWHERE, 5, 0, CODE)
+    assert (outcome.end, str(outcome)) == (emu.End.PARKED, "parked at 0x1004: a branch to itself")
+
+
+def test_run_ends_at_a_stop_inside_code_that_ran_before():
+    uc = make_cpu(*LOOP)
+    emu.run(uc, 0x1000, emu.NOWHERE, 0, 30, CODE)
+    emu.run(uc, 0x1000, emu.NOWHERE, 0.05, 0, CODE)
+    assert emu.run(uc, 0x1000, 0x1008, 5, 0, CODE).end is emu.End.REACHED
+
+
+def test_run_ends_at_a_thumb_park():
+    uc = make_cpu(0xE7FE2001)  # movs r0, #1; b .
+    outcome = emu.run(uc, 0x1001, emu.NOWHERE, 5, 0, CODE)
+    assert (outcome.end, str(outcome)) == (emu.End.PARKED, "parked at 0x1002: a branch to itself")
+
+
+def test_run_ends_at_an_arm64_park():
+    uc = unicorn.Uc(unicorn.UC_ARCH_ARM64, unicorn.UC_MODE_ARM)
+    uc.mem_map(0x1000, 0x1000)
+    uc.mem_write(0x1000, struct.pack("<2I", 0xD2800020, 0x14000000))  # mov x0, #1; b .
+    outcome = emu.run(uc, 0x1000, emu.NOWHERE, 5, 0, CODE)
+    assert (outcome.end, str(outcome)) == (emu.End.PARKED, "parked at 0x1004: a branch to itself")
+    assert uc.reg_read(A64.UC_ARM64_REG_X0) == 1
+
+
+def test_run_ends_at_bytes_that_park_in_the_other_instruction_set():
+    # mov r0, #1; add lr, r0, #0x3f80000, whose low half reads as a Thumb `b .`
+    uc = make_cpu(0xE3A00001, 0xE280E7FE)
+    outcome = emu.run(uc, 0x1000, emu.NOWHERE, 5, 0, CODE)
+    assert outcome.end is emu.End.MISREAD
+    assert (
+        str(outcome)
+        == "stopped at 0x1004, whose bytes read as a branch to itself in the other mode"
+    )
+
+
 def test_run_ends_at_its_instruction_budget():
     uc = make_cpu(*LOOP)
-    outcome = emu.run(uc, 0x1000, emu.NOWHERE, 0, 5)
+    outcome = emu.run(uc, 0x1000, emu.NOWHERE, 0, 5, CODE)
     assert (outcome.end, str(outcome)) == (emu.End.STOPPED, "stopped after count")
     assert uc.reg_read(A.UC_ARM_REG_R0) == 3
 
 
 def test_run_ends_at_its_time_budget():
-    outcome = emu.run(make_cpu(*LOOP), 0x1000, emu.NOWHERE, 0.05, 0)
+    outcome = emu.run(make_cpu(*LOOP), 0x1000, emu.NOWHERE, 0.05, 0, CODE)
     # A busy computer can stop it late.
     assert outcome.end is emu.End.STOPPED
     assert str(outcome).startswith("stopped after ")
 
 
 def test_run_ends_at_until():
-    outcome = emu.run(make_cpu(*LOOP), 0x1000, 0x1008, 5, 0)
+    outcome = emu.run(make_cpu(*LOOP), 0x1000, 0x1008, 5, 0, CODE)
     assert (outcome.end, str(outcome)) == (emu.End.REACHED, "reached 0x1008")
 
 
@@ -51,17 +93,31 @@ def test_run_ends_when_interrupted_and_none_starts_after(monkeypatch):
     uc.hook_add(
         unicorn.UC_HOOK_CODE, lambda *_: emu.interrupt(None, None), begin=0x1008, end=0x1008
     )
-    outcome = emu.run(uc, 0x1000, emu.NOWHERE, 5, 0)
+    outcome = emu.run(uc, 0x1000, emu.NOWHERE, 5, 0, CODE)
     assert (outcome.end, str(outcome)) == (emu.End.INTERRUPTED, "interrupted")
     uc.reg_write(A.UC_ARM_REG_R0, 0)
-    outcome = emu.run(uc, 0x1000, emu.NOWHERE, 5, 0)
+    outcome = emu.run(uc, 0x1000, emu.NOWHERE, 5, 0, CODE)
     assert (outcome.end, str(outcome)) == (emu.End.INTERRUPTED, "interrupted")
     assert uc.reg_read(A.UC_ARM_REG_R0) == 0
+
+
+def test_run_goes_on_where_a_hook_takes_a_park_over():
+    # mov r0, #1; b .; mov r0, #2; b .
+    uc = make_cpu(0xE3A00001, 0xEAFFFFFE, 0xE3A00002, 0xEAFFFFFE)
+    uc.hook_add(
+        unicorn.UC_HOOK_CODE,
+        lambda uc, *_: uc.reg_write(A.UC_ARM_REG_PC, 0x1008),
+        begin=0x1004,
+        end=0x1004,
+    )
+    outcome = emu.run(uc, 0x1000, emu.NOWHERE, 5, 0, CODE, taken=0x1004)
+    assert (outcome.end, outcome.pc) == (emu.End.PARKED, 0x100C)
+    assert uc.reg_read(A.UC_ARM_REG_R0) == 2
 
 
 def test_run_raises_unicorns_error_and_forgets_the_run():
     uc = make_cpu(0xE5910000)  # ldr r0, [r1]
     with pytest.raises(unicorn.UcError):
-        emu.run(uc, 0x1000, emu.NOWHERE, 5, 0)
+        emu.run(uc, 0x1000, emu.NOWHERE, 5, 0, CODE)
     assert emu.CURRENT == []
     assert gc.isenabled()
