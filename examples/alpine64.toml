@@ -1,0 +1,8 @@
+# Boots Alpine Linux's own kernel, far enough to run a program from its initial RAM disk.
+# Fetch both files first, as the README says.
+machine = "bootbench.virt"
+
+[options]
+append = 'earlycon rdinit=/bin/busybox -- sh -c "busybox uname -a; busybox poweroff -f"'
+initrd = "initramfs-virt"
+kernel = "vmlinuz-virt"

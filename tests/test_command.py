@@ -12,7 +12,6 @@ import pytest
 
 from bootbench import __main__ as command
 
-FIRMWARE = Path(__file__).parent.parent / "examples" / "firmware.py"
 # mov r0, #1; b .
 PARKS = struct.pack("<2I", 0xE3A00001, 0xEAFFFFFE)
 
@@ -168,11 +167,11 @@ def test_ctrl_c_ends_a_loop_that_calls_no_hook(tmp_path):
 
 
 def test_help_adds_what_the_machine_says_of_itself(capsys):
-    command.main(["run", "--machine", str(FIRMWARE), "--help"])
+    command.main(["run", "--machine", "bootbench.virt", "--help"])
     out = capsys.readouterr().out
     assert out.startswith("usage: bootbench run")
-    assert "firmware.py takes:" in out
-    assert "where the image goes" in out
+    assert "bootbench.virt takes:" in out
+    assert "the initial RAM disk" in out
     assert "%" not in out
 
 

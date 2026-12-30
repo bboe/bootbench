@@ -3,6 +3,8 @@
 *.img
 *.o
 *.log
+initramfs-*
+vmlinuz-*
 .coverage
 .pytest_cache/
 .ruff_cache/

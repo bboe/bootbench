@@ -30,8 +30,9 @@ MRS_MSR = 0b1101010100
 # (3, 6, 1, 1, 0).
 SCR_EL3, SPSR_EL3, ELR_EL3, ESR_EL3 = 0xF088, 0xF200, 0xF201, 0xF290
 SP_EL1, VBAR_EL3 = 0xE208, 0xF600
-# SCR_EL3's NS bit, with which the lower ELs run in the normal world.
-SCR_NS = 1
+# SCR_EL3's NS bit, with which the lower ELs run in the normal world, and its RW bit,
+# which makes the next one AArch64.
+SCR_NS, SCR_RW = 1, 1 << 10
 # SCR_EL3 and HCR_EL2 as Unicorn's raw register access names them: see `sysregs`.
 # HCR_EL2's RW bit makes EL1 AArch64.
 CP_SCR_EL3, HCR_EL2, HCR_RW = (1, 1, 3, 6, 0), (1, 1, 3, 4, 0), 1 << 31

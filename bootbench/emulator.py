@@ -13,9 +13,10 @@ import unicorn.arm_const as A
 
 from . import blockstop, cp15, emu, kernel, ram
 from .cpu import EXCP_SMC, EXCP_UDEF, THUMB, WarmReset, WideMoves, gicv3_cpu_interface, map_page
-from .el3 import El3
+from .el3 import CP_SCR_EL3, HCR_EL2, HCR_RW, SCR_NS, SCR_RW, El3
 from .probes import Probes
 from .protocols import Attach, Registers, Wire
+from .sysregs import EL1H_MASKED
 from .window import map_window
 
 type AddProbes = Callable[[Probes], None]
@@ -25,7 +26,7 @@ type Note = Callable[[emu.Outcome], None]
 ARCHITECTURES = {"arm": unicorn.UC_ARCH_ARM, "arm64": unicorn.UC_ARCH_ARM64}
 # What a core is when a machine names no model.
 DEFAULT_MODELS = {"arm": "cortex-a7", "arm64": "cortex-a57"}
-FEATURES = {"arm": ("gicv3", "rmr", "wide-moves"), "arm64": ()}
+FEATURES = {"arm": ("gicv3", "rmr", "wide-moves"), "arm64": ("el1",)}
 MODELS = {
     ("arm", "cortex-a7"): A.UC_CPU_ARM_CORTEX_A7,
     ("arm64", "cortex-a57"): A64.UC_CPU_ARM64_A57,
@@ -76,7 +77,8 @@ class Trap(int):
 class Cpu:
     """One CPU. A device model can use it as the memory its DMA reaches.
 
-    `features` names what the machine's part has and Unicorn lacks: `gicv3`, the
+    `features` names what the machine's part has and Unicorn lacks: `el1`, a 64-bit
+    start in EL1 with interrupts masked, as firmware leaves a kernel, `gicv3`, the
     interrupt controller's registers in CP15, `rmr`, a warm reset into 64-bit code,
     and `wide-moves`, the 64-bit coprocessor moves.
     """
@@ -115,6 +117,10 @@ class Cpu:
 
     def _add(self, feature: str) -> None:
         match feature:
+            case "el1":
+                self.uc.reg_write(self.system_reg, (*CP_SCR_EL3, SCR_NS | SCR_RW))
+                self.uc.reg_write(self.system_reg, (*HCR_EL2, HCR_RW))
+                self.write("pstate", EL1H_MASKED)
             case "gicv3":
                 gicv3_cpu_interface(self.uc)
             case "rmr":

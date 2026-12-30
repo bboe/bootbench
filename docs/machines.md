@@ -8,7 +8,8 @@ A machine is what bootbench runs: a module, or a Python file, that knows a board
 
 The machine needs to import nothing of bootbench. It goes by the names on this page, which
 can change before version 1.0. [`examples/`](../examples/) has small machines, which import
-`Emulator` only to annotate `run`.
+`Emulator` only to annotate `run`, and [`bootbench/virt.py`](../bootbench/virt.py) is one that
+boots Linux.
 
 ## The emulator
 
@@ -22,6 +23,7 @@ can change before version 1.0. [`examples/`](../examples/) has small machines, w
 
 | feature | is |
 | --- | --- |
+| `el1` | a 64-bit start in EL1 with interrupts masked, as firmware leaves a kernel |
 | `gicv3` | the GICv3 CPU interface, in a 32-bit core |
 | `rmr` | the warm reset of a 32-bit core into 64-bit code. The run ends there, and `cpu.warm_reset.regs` holds r0-r12 |
 | `wide-moves` | the 64-bit coprocessor moves of a 32-bit core |
@@ -128,6 +130,8 @@ The kernel runs in slices, on the machine's loop:
 - `kernel.poll_log()` prints what is new in the kernel's log, and `kernel.detach()` ends the run. The
   log is found in memory for Linux before 5.10. A later kernel has to print to a UART.
 
+`virt.py` shows the whole of it.
+
 ## How it works
 
 | in `bootbench/` | holds |
@@ -142,6 +146,7 @@ The kernel runs in slices, on the machine's loop:
 | `el3.py` | EL3, for firmware that runs there. Unicorn runs it at EL1, so each access to an EL3 register traps and is answered |
 | `kernel/` | a kernel in slices, its exceptions, its interrupt controller and its timer |
 | `fdt.py`, `printk.py` | a device tree, and a kernel's log |
+| `virt.py` | a made-up board for a stock kernel |
 
 Unicorn keeps no time. A kernel gets a counter that follows the computer's clock, more slowly.
 When the kernel idles, the counter jumps to the next timer event.

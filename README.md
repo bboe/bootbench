@@ -129,18 +129,21 @@ the ROM reset the core into 64-bit code at 0x40000000
 parked at 0x40000020: a branch to itself
 ```
 
-A TOML file gives a machine and its options, so that they need not be typed:
+**[`alpine64.toml`](examples/alpine64.toml)** boots a stock 64-bit Linux kernel to a program in user
+space, in about half a minute. Its board is [`bootbench.virt`](bootbench/virt.py). A TOML file
+gives a machine and its options, so that they need not be typed:
 
-```toml
-machine = "examples/firmware.py"
-
-[options]
-at = "80000000"
-image = "fw.bin"
-```
-
-```sh
-uv run bootbench run fw.toml uart=10000000
+```console
+$ url=https://dl-cdn.alpinelinux.org/alpine/v3.20/releases/aarch64/netboot
+$ curl -fL -O $url/vmlinuz-virt -O $url/initramfs-virt
+$ uv run bootbench run examples/alpine64.toml
+[    0.000000] Booting Linux on physical CPU 0x0000000000 [0x411fd070]
+...
+[    1.677909] Run /bin/busybox as init process
+Linux (none) 6.6.134-0-virt #1-Alpine SMP PREEMPT_DYNAMIC aarch64 Linux
+[    1.700984] reboot: Power down
+the kernel turned the board off
+stopped after 0.0 s, by a hook or at a wfi nothing wakes
 ```
 
 ## Probes
@@ -183,7 +186,7 @@ nothing of bootbench. [docs/machines.md](docs/machines.md) lists what it is give
 ## Status
 
 It is young: names that a machine uses can change before version 1.0. The support for firmware at
-EL3 has tests and no example yet.
+EL3 has tests and no example yet. The rest boots the kernel above.
 
 bootbench was written with Claude, an AI model, as its commits say. Each one passes the tests, the
 type checker and the linter. To work on it, start with [CLAUDE.md](CLAUDE.md), which is for people

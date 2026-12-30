@@ -2,11 +2,13 @@
 
 import re
 import struct
+import tomllib
 from pathlib import Path
 
 import pytest
 
 from bootbench import __main__ as command
+from bootbench import virt
 
 ROOT = Path(__file__).parent.parent
 EXAMPLES, README = ROOT / "examples", (ROOT / "README.md").read_text()
@@ -35,6 +37,12 @@ def example(capsys):
         return capsys.readouterr().out
 
     return run
+
+
+def test_alpine_gives_only_options_the_board_takes():
+    config = tomllib.loads((EXAMPLES / "alpine64.toml").read_text())
+    assert config["machine"] == virt.__name__
+    assert config["options"].keys() <= virt.OPTIONS.keys()
 
 
 def test_chain_starts_the_firmware_the_rom_loaded(example):

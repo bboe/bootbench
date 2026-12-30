@@ -260,7 +260,8 @@ def test_rom_runs():
         (lambda: Cpu("arm").mem_map(AT + 1, 0x1000), "0x1000 bytes at 0x1001: not whole pages"),
         (lambda: Cpu("arm").map_ram(AT, 0x10), "0x10 bytes at 0x1000: not whole pages"),
         (lambda: make_cpu().map_ram(0, 0x2000), "0x2000 bytes at 0x0: 0x1000-0x1fff is mapped"),
-        (lambda: Cpu("arm64", features=["rmr"]), "no CPU feature rmr for arm64"),
+        (lambda: Cpu("arm", features=["el1"]), "no CPU feature el1 for arm: gicv3, "),
+        (lambda: Cpu("arm64", features=["rmr"]), "no CPU feature rmr for arm64: el1"),
         (lambda: make_cpu().run(AT, seconds=-1), "seconds"),
     ],
 )
