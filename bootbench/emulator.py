@@ -12,7 +12,7 @@ import unicorn.arm64_const as A64
 import unicorn.arm_const as A
 
 from . import blockstop, cp15, emu, kernel, ram
-from .cpu import EXCP_SMC, EXCP_UDEF, THUMB, WarmReset, WideMoves, gicv3_cpu_interface
+from .cpu import EXCP_SMC, EXCP_UDEF, THUMB, WarmReset, WideMoves, gicv3_cpu_interface, map_page
 from .el3 import El3
 from .probes import Probes
 from .protocols import Attach, Registers, Wire
@@ -164,6 +164,18 @@ class Cpu:
         The machine runs it: in slices, with what is `EL3`'s in between.
         """
         return kernel.Kernel64(self, tree, entry, attach, wire)
+
+    def map_missing(self, whom: str, when: Callable[[], bool]) -> None:
+        """Map each page outside every mapping that `whom` reaches while `when` says so.
+
+        It reads 0, and is reported once. At any other time the access ends the run.
+        """
+        self.uc.hook_add(
+            unicorn.UC_HOOK_MEM_UNMAPPED,
+            lambda uc, access, address, size, value, data: map_page(
+                uc, access, address, size, self.read("pc"), whom, when()
+            ),
+        )
 
     def map_ram(self, start: int, size: int, below: "Cpu | None" = None) -> None:
         """Map DRAM, on the same memory as the CPU `below` when that maps the same DRAM."""

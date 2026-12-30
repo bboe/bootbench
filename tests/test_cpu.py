@@ -49,6 +49,21 @@ def test_arm_regs_reads_from_r0():
     assert cpu.arm_regs(uc, 3) == [0, 7, 0]
 
 
+def test_map_page_maps_the_page_an_access_reached(capsys):
+    uc = make_cpu()
+    assert cpu.map_page(uc, unicorn.UC_MEM_READ_UNMAPPED, 0x51234, 4, 0x1000, "a test")
+    assert uc.mem_read(0x50000, 4) == bytes(4)
+    out = capsys.readouterr().out.splitlines()
+    assert out[1] == "mapped 0x50000-0x5ffff for a test: it reads 0"
+
+
+def test_map_page_refuses_a_fetch_and_what_is_not_allowed():
+    uc = make_cpu()
+    fetch, read = unicorn.UC_MEM_FETCH_UNMAPPED, unicorn.UC_MEM_READ_UNMAPPED
+    assert not cpu.map_page(uc, fetch, 0x50000, 4, 0x1000, "a test")
+    assert not cpu.map_page(uc, read, 0x50000, 4, 0x1000, "a test", allowed=False)
+
+
 def test_the_gic_cpu_interface_leaves_other_invalid_instructions():
     uc = make_cpu(0xEC510F1F)  # mrrc p15, #1, r0, r1, c15
     cpu.gicv3_cpu_interface(uc)

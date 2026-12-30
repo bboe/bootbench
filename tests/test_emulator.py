@@ -95,6 +95,16 @@ def test_a_machine_that_reaches_past_memory_ends_the_run():
     assert str(cpu.run(AT, AT + 4)).startswith("UcError ")
 
 
+def test_a_page_beside_the_registers_can_be_missing():
+    cpu, device = make_cpu(0xE5901000), Device()  # ldr r1, [r0]
+    cpu.map_registers(device)
+    cpu.map_missing("the test", lambda: True)
+    cpu.write("r0", device.start + device.size)
+    cpu.write("r1", 5)
+    assert cpu.run(AT, AT + 4).reached
+    assert cpu.read("r1") == 0
+
+
 def test_a_probe_shows_an_access_before_the_registers_answer(capsys):
     def ask(probes):
         probes.reads(Device.start, Device.start + 7)

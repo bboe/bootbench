@@ -21,6 +21,8 @@ GICV3_CP15 = frozenset(((12, 8), (12, 9), (12, 11), (12, 12), (4, 6)))
 THUMB = 0x20
 # `mrrc` and `mcrr`, as bits 27-20 name them.
 MRRC, MCRR = 0xC5, 0xC4
+# What `map_page` maps at a time, and what it maps where that does not fit.
+PAGE, SMALL_PAGE = 0x10000, 0x1000
 # `mrc` or `mcr p15, 0, rt, c12, c0, 2`, RMR, with the direction bit and rt masked
 # off. The code writes the reset address to a register of the SoC's, sets
 # RMR's AA64 bit and then RR, and the core resets at its next `wfi`: a warm reset
@@ -159,6 +161,26 @@ def instruction(uc: unicorn.Uc) -> tuple[int, int]:
     if uc.reg_read(A.UC_ARM_REG_CPSR) & THUMB:
         low, high = high, low
     return pc, high << 16 | low
+
+
+def map_page(
+    uc: unicorn.Uc, access: int, addr: int, size: int, pc: int, whom: str, allowed: bool = True
+) -> bool:
+    """Map the page an access outside every mapping reached, for `whom`; it reads 0.
+
+    A kernel reaches registers by physical addresses its device tree gives, and
+    those are device knowledge, so they are not mapped up front. A fetch, or an
+    access that is not `allowed`, ends the run instead.
+    """
+    print(f"UNMAPPED access {access} at {addr:#x} size {size} pc {pc:#x}")
+    if not allowed or access == unicorn.UC_MEM_FETCH_UNMAPPED:
+        return False
+    page, length = addr & ~(PAGE - 1), PAGE
+    if any(begin < page + PAGE and page <= end for begin, end, _ in uc.mem_regions()):
+        page, length = addr & ~(SMALL_PAGE - 1), SMALL_PAGE
+    uc.mem_map(page, length)
+    print(f"mapped {page:#x}-{page + length - 1:#x} for {whom}: it reads 0")
+    return True
 
 
 def register(n: int) -> int:
