@@ -83,6 +83,8 @@ is a fault of Unicorn 2.1.4, and [`vendor/unicorn`](vendor/unicorn/README.md) ha
 
 ## Examples
 
+Each is one file in [`examples/`](examples/).
+
 **[`hello.py`](examples/hello.py)** is the smallest board: a CPU, some memory and a serial port.
 Start here to write your own.
 
@@ -90,6 +92,26 @@ Start here to write your own.
 $ uv run bootbench run --machine examples/hello.py
 hello from an emulated board
 parked at 0x80000018: a branch to itself
+```
+
+**[`firmware.py`](examples/firmware.py)** takes a first look at firmware for a board that you know
+little about. When a run hangs, the register it read most is what it waits for. Answer that one,
+and go on to the next. Here is firmware of eleven instructions to try it on. It waits for a serial
+port to be ready, and then prints:
+
+```console
+$ printf '\001\002\240\343\024\020\220\345\040\000\021\343\374\377\377\012\157\020\240\343' > fw.bin
+$ printf '\000\020\200\345\153\020\240\343\000\020\200\345\012\020\240\343\000\020\200\345\376\377\377\352' >> fw.bin
+$ uv run bootbench run --machine examples/firmware.py image=fw.bin at=80000000 uart=10000000
+stopped after 5.0 s
+pc=0x80000004
+register 0x10000014 was read 10595993 times
+$ uv run bootbench run --machine examples/firmware.py image=fw.bin at=80000000 uart=10000000 \
+    answer=10000014=20
+ok
+parked at 0x80000028: a branch to itself
+pc=0x80000028
+register 0x10000014 was read 1 times
 ```
 
 ## Probes

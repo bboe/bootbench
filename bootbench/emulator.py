@@ -148,6 +148,10 @@ class Cpu:
         """Print what the probes kept."""
         self.probes.report()
 
+    def report_unmapped(self) -> None:
+        """Print an access outside every mapping, which ends the run."""
+        self.probes.unmapped()
+
     def run(
         self,
         begin: int,

@@ -12,6 +12,7 @@ import pytest
 
 from bootbench import __main__ as command
 
+FIRMWARE = Path(__file__).parent.parent / "examples" / "firmware.py"
 # mov r0, #1; b .
 PARKS = struct.pack("<2I", 0xE3A00001, 0xEAFFFFFE)
 
@@ -134,13 +135,12 @@ def test_ctrl_c_ends_a_loop_that_calls_no_hook(tmp_path):
     assert out == "interrupted\n"
 
 
-def test_help_adds_what_the_machine_says_of_itself(board, capsys):
-    board.describe = lambda: "  clock  its rate in Hz"
-    command.main(["run", "--machine", "board", "--help"])
+def test_help_adds_what_the_machine_says_of_itself(capsys):
+    command.main(["run", "--machine", str(FIRMWARE), "--help"])
     out = capsys.readouterr().out
     assert out.startswith("usage: bootbench run")
-    assert "board takes:" in out
-    assert "its rate in Hz" in out
+    assert "firmware.py takes:" in out
+    assert "where the image goes" in out
     assert "%" not in out
 
 
