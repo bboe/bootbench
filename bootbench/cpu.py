@@ -1,8 +1,9 @@
 """What Unicorn's CPUs lack, and how each gap is filled.
 
-Unicorn raises "invalid" on a few instructions the parts implement. Each gap here
-is filled as narrowly as firmware needs: what the hardware would do with it is
-not modeled beyond that.
+Unicorn reports an exception to a hook and takes none itself, and it raises
+"invalid" on a few instructions the parts implement. Each gap here is filled as
+narrowly as firmware needs: what the hardware would do with it is not modeled
+beyond that.
 """
 
 import collections
@@ -11,6 +12,8 @@ import struct
 import unicorn
 import unicorn.arm_const as A
 
+# QEMU's exception numbers, as a `UC_HOOK_INTR` hook is given them.
+EXCP_UDEF, EXCP_SMC = 1, 13
 # The CP15 `(CRn, CRm)` pairs the GICv3 CPU interface answers on, which Unicorn's
 # 32-bit ARM cores do not implement: the `ICC_*` block, and the priority mask.
 GICV3_CP15 = frozenset(((12, 8), (12, 9), (12, 11), (12, 12), (4, 6)))

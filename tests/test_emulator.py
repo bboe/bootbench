@@ -39,8 +39,9 @@ def test_a_call_added_after_a_run_is_made():
     cpu.run(AT, seconds=0.02)
     seen = []
     cpu.on_address(AT + 4, seen.append)
+    cpu.on_block(AT, AT, seen.append)
     cpu.run(AT, count=2)
-    assert seen == [AT + 4]
+    assert seen == [AT, AT + 4]
 
 
 def test_a_cpu_feature_that_is_not_known_is_refused():
@@ -146,6 +147,21 @@ def test_an_access_to_memory_that_is_not_there_is_a_lookup_error():
         cpu.mem_read(0x5000, 4)
     with pytest.raises(LookupError):
         cpu.mem_write(0x5000, b"word")
+
+
+def test_an_exception_and_a_block_are_told_of():
+    cpu = make_cpu(0xD4000003, 0x14000001, 0, arch="arm64")  # smc #0; b .+4; udf #0
+    seen = []
+
+    def on_exception(trap):
+        seen.append((trap.smc, trap.undefined))
+        if trap.undefined:
+            cpu.stop()
+
+    cpu.on_exception(on_exception)
+    cpu.on_block(AT + 8, AT + 0xFFF, seen.append)
+    cpu.run(AT, seconds=5)
+    assert seen == [(True, False), AT + 8, (False, True)]
 
 
 def test_memory_carries_over_to_the_next_cpu():

@@ -11,7 +11,7 @@ import unicorn.arm64_const as A64
 import unicorn.arm_const as A
 
 from . import cp15, emu, ram
-from .cpu import THUMB, WarmReset, WideMoves, gicv3_cpu_interface
+from .cpu import EXCP_SMC, EXCP_UDEF, THUMB, WarmReset, WideMoves, gicv3_cpu_interface
 from .probes import Probes
 from .protocols import Registers
 from .window import map_window
@@ -57,6 +57,18 @@ SYSTEM: dict[str, tuple[int, dict[str, cp15.Cp15]]] = {
     "arm": (cp15.CP15, {"sctlr": cp15.SCTLR, "ttbr0": cp15.TTBR0}),
     "arm64": (A64.UC_ARM64_REG_CP_REG, {}),
 }
+
+
+class Trap(int):
+    """An exception that the CPU reports and does not take, by QEMU's number for it."""
+
+    @property
+    def smc(self) -> bool:
+        return self == EXCP_SMC
+
+    @property
+    def undefined(self) -> bool:
+        return self == EXCP_UDEF
 
 
 class Cpu:
@@ -187,6 +199,20 @@ class Cpu:
             begin=address,
             end=address if end is None else end,
         )
+
+    def on_block(self, start: int, end: int, act: Callable[[int], object]) -> None:
+        """Call `act` with the address of each block that starts in `start`-`end`, inclusive.
+
+        As for `on_address`, code that already ran calls it from the next run on.
+        """
+        self.hooked = True
+        self.uc.hook_add(
+            unicorn.UC_HOOK_BLOCK, lambda uc, at, size, data: act(at), begin=start, end=end
+        )
+
+    def on_exception(self, act: Callable[[Trap], object]) -> None:
+        """Call `act` with each exception, which the CPU does not take by itself."""
+        self.uc.hook_add(unicorn.UC_HOOK_INTR, lambda uc, number, data: act(Trap(number)))
 
     def read(self, name: str) -> int:
         """The register `name`: `r0`, `x0`, `sp`, `lr`, `pc`, `cpsr`, `pstate`, `sctlr`."""
