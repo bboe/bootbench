@@ -20,6 +20,7 @@ from bootbench.kernel.exceptions64 import (
 from bootbench.kernel.mmu import PERMISSION_FAULT, TRANSLATION_FAULT, Mmu
 from bootbench.sysregs import (
     EL1H_MASKED,
+    LOWER_AARCH32,
     PSTATE_I,
     SPSR_EL1,
     SYSREG,
@@ -28,7 +29,7 @@ from bootbench.sysregs import (
 
 CODE, VECTORS, UNMAPPED = RAM + 0x1000, RAM + 0x2000, 0x7F00001000
 KERNEL_STACK, USER_STACK = RAM + 0x5000, RAM + 0x6000
-EL0T = 0x0
+EL0T, AARCH32_USR = 0x0, 0x10
 ERET = 0xD69F03E0
 
 
@@ -101,6 +102,19 @@ def test_brk_is_taken_at_its_own_address(uc):
     run_to_vector(uc, [0xD4200060], SYNC_EL1H)  # brk #3
     assert uc.reg_read(A.UC_ARM64_REG_ESR_EL1) == EC_BRK64 << 26 | IL | 3
     assert uc.reg_read(A.UC_ARM64_REG_ELR_EL1) == CODE
+
+
+def test_irq_from_aarch32_user_space_enters_the_lower_aarch32_vector(uc):
+    exceptions = Exceptions64(uc, Mmu(uc))
+    uc.mem_write(CODE, struct.pack("<2I", ERET, 0xE320F000))  # then an ARM `nop`
+    uc.reg_write(A.UC_ARM64_REG_ELR_EL1, CODE + 4)
+    uc.reg_write(SYSREG, (*SPSR_EL1, AARCH32_USR))
+    uc.emu_start(CODE, 0, count=2)
+    assert not exceptions.masked()
+    exceptions.take_irq()
+    assert uc.reg_read(A.UC_ARM64_REG_PC) == VECTORS + LOWER_AARCH32 + 0x80
+    assert uc.reg_read(A.UC_ARM64_REG_ELR_EL1) == CODE + 8
+    assert exceptions.masked()
 
 
 def test_irq_masks_interrupts_and_keeps_the_state_it_came_from(uc):

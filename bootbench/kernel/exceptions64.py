@@ -13,12 +13,14 @@ from .. import cpu
 from ..sysregs import (
     EL1H_MASKED,
     EL1T_MASKED,
+    LOWER_AARCH32,
     PSTATE_I,
     SCTLR_EL1,
     SPSR_EL1,
     SYSREG,
     VBAR_EL1,
 )
+from .aarch32 import Aarch32, State32
 from .access import accessed
 from .mmu import Mmu
 
@@ -38,15 +40,20 @@ SYNCHRONOUS = (cpu.EXCP_UDEF, cpu.EXCP_SWI, cpu.EXCP_BKPT, *ABORTS)
 
 
 class Exceptions64:
-    """What takes `uc` into the kernel's vectors."""
+    """What takes `uc` into the kernel's vectors, from AArch64 or from AArch32 EL0."""
 
     def __init__(self, uc: unicorn.Uc, mmu: Mmu) -> None:
         self.uc, self.mmu = uc, mmu
+        self.aarch32 = Aarch32(uc) if Aarch32.works() else None
 
     def deliver(self, intno: int) -> bool:
         """Enter the synchronous exception Unicorn reported; False for one not modeled."""
         if intno not in SYNCHRONOUS:
             return False
+        if self.aarch32 is not None and (state := self.aarch32.state()) is not None:
+            far = state.vaddress if intno in ABORTS else None
+            self.aarch32.enter(state, LOWER_AARCH32, state.syndrome, far)
+            return True
         pstate = self.uc.reg_read(A.UC_ARM64_REG_PSTATE)
         esr, far = self.syndrome(intno, self.uc.reg_read(A.UC_ARM64_REG_PC), pstate >> 2 & 3)
         self.enter(SYNC, pstate, esr, far)
@@ -79,11 +86,19 @@ class Exceptions64:
 
     def masked(self) -> bool:
         """Whether the CPU has IRQs masked."""
+        if (state := self.state32()) is not None:
+            return bool(state.daif & PSTATE_I)
         return bool(self.uc.reg_read(A.UC_ARM64_REG_PSTATE) & PSTATE_I)
 
     def pc(self) -> int:
+        if (state := self.state32()) is not None:
+            return state.regs[15]
         pc: int = self.uc.reg_read(A.UC_ARM64_REG_PC)
         return pc
+
+    def state32(self) -> State32 | None:
+        """The CPU's AArch32 state, or None while it runs AArch64."""
+        return None if self.aarch32 is None else self.aarch32.state()
 
     def syndrome(self, intno: int, pc: int, el: int) -> tuple[int, int | None]:
         """ESR for the exception at `pc` in `el`, and FAR when it is an abort."""
@@ -108,4 +123,7 @@ class Exceptions64:
 
     def take_irq(self) -> None:
         """Enter the kernel's IRQ vector, as the core does."""
-        self.enter(IRQ, self.uc.reg_read(A.UC_ARM64_REG_PSTATE))
+        if self.aarch32 is not None and (state := self.aarch32.state()) is not None:
+            self.aarch32.enter(state, LOWER_AARCH32 + IRQ, None, None)
+        else:
+            self.enter(IRQ, self.uc.reg_read(A.UC_ARM64_REG_PSTATE))
