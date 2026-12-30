@@ -14,8 +14,14 @@ can change before version 1.0. [`examples/`](../examples/) has small machines, w
 
 | name | gives |
 | --- | --- |
-| `emulator.cpu(arch, *, model=None)` | a CPU with nothing mapped. `arch` is `arm` or `arm64`. `model` is `cortex-a7`, `cortex-a57` or `max` |
+| `emulator.cpu(arch, *, model=None, features=())` | a CPU with nothing mapped. `arch` is `arm` or `arm64`. `model` is `cortex-a7`, `cortex-a57` or `max` |
 | `emulator.interrupted` | whether the user pressed Ctrl-C |
+
+`features` names what the part has and Unicorn lacks:
+
+| feature | is |
+| --- | --- |
+| `rmr` | the warm reset of a 32-bit core into 64-bit code. The run ends there, and `cpu.warm_reset.regs` holds r0-r12 |
 
 ## A CPU
 
@@ -73,3 +79,4 @@ yours to use.
 | `emu.py` | the run loop |
 | `probes.py` | the debug probes |
 | `ram.py`, `window.py` | memory that CPUs share, and registers |
+| `cpu.py` | what Unicorn's CPUs lack |

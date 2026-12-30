@@ -4,13 +4,14 @@ A machine is a module that knows a board. It builds its CPUs through the `Emulat
 it is given, and needs to import nothing of this package: it goes by the names here alone.
 """
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Collection, Iterable
 
 import unicorn
 import unicorn.arm64_const as A64
 import unicorn.arm_const as A
 
 from . import emu, ram
+from .cpu import THUMB, WarmReset
 from .probes import Probes
 from .protocols import Registers
 from .window import map_window
@@ -22,6 +23,7 @@ type Note = Callable[[emu.Outcome], None]
 ARCHITECTURES = {"arm": unicorn.UC_ARCH_ARM, "arm64": unicorn.UC_ARCH_ARM64}
 # What a core is when a machine names no model.
 DEFAULT_MODELS = {"arm": "cortex-a7", "arm64": "cortex-a57"}
+FEATURES = {"arm": ("rmr",), "arm64": ()}
 MODELS = {
     ("arm", "cortex-a7"): A.UC_CPU_ARM_CORTEX_A7,
     ("arm64", "cortex-a57"): A64.UC_CPU_ARM64_A57,
@@ -53,12 +55,17 @@ PAGE = 0x1000
 
 
 class Cpu:
-    """One CPU. A device model can use it as the memory its DMA reaches."""
+    """One CPU. A device model can use it as the memory its DMA reaches.
+
+    `features` names what the machine's part has and Unicorn lacks: `rmr`, a warm
+    reset into 64-bit code.
+    """
 
     def __init__(
         self,
         arch: str,
         model: str | None = None,
+        features: Collection[str] = (),
         note: Note = lambda outcome: None,
     ) -> None:
         if arch not in ARCHITECTURES:
@@ -67,6 +74,10 @@ class Cpu:
         if (arch, model) not in MODELS:
             known = " or ".join(name for each, name in MODELS if each == arch)
             raise ValueError(f"no {arch} model {model}: {known}")
+        for feature in features:
+            if feature not in FEATURES[arch]:
+                known = ", ".join(FEATURES[arch])
+                raise ValueError(f"no CPU feature {feature} for {arch}: {known}")
         self.note = note
         # Whether a hook was added that code translated before it does not call.
         self.hooked = False
@@ -75,6 +86,15 @@ class Cpu:
         self.uc = uc = unicorn.Uc(ARCHITECTURES[arch], unicorn.UC_MODE_ARM)
         uc.ctl_set_cpu_model(MODELS[arch, model])
         self.probes = Probes(uc)
+        # Stays None on a part that has no such reset.
+        self.warm_reset: WarmReset | None = None
+        for feature in features:
+            self._add(feature)
+
+    def _add(self, feature: str) -> None:
+        if feature == "rmr":
+            self.warm_reset = WarmReset()
+            self.uc.hook_add(unicorn.UC_HOOK_INSN_INVALID, self.warm_reset.on_invalid)
 
     def _check_free(self, start: int, size: int) -> None:
         """Refuse a range that cannot be mapped, which Unicorn does with less to go by."""
@@ -189,7 +209,7 @@ class Cpu:
             outcome = emu.run(self.uc, begin, until, seconds, count, code, taken)
         except (unicorn.UcError, Unmapped) as e:
             outcome = emu.Outcome(emu.End.FAULTED, self.read("pc"), f"UcError {e}")
-        thumb = "cpsr" in self.names and self.read("cpsr") & emu.THUMB
+        thumb = "cpsr" in self.names and self.read("cpsr") & THUMB
         outcome = outcome._replace(resume=outcome.pc | (1 if thumb else 0))
         self.note(outcome)
         return outcome
@@ -226,7 +246,7 @@ class Emulator:
         # What ended the last run of each CPU.
         self.ends: list[emu.End | None] = []
 
-    def cpu(self, arch: str, *, model: str | None = None) -> Cpu:
+    def cpu(self, arch: str, *, features: Collection[str] = (), model: str | None = None) -> Cpu:
         """A CPU with nothing mapped: `arch` is `arm` or `arm64`."""
         number = len(self.ends)
         self.ends.append(None)
@@ -234,7 +254,7 @@ class Emulator:
         def note(outcome: emu.Outcome) -> None:
             self.ends[number] = outcome.end
 
-        cpu = Cpu(arch, model, note)
+        cpu = Cpu(arch, model, features, note)
         self.every(cpu.probes)
         if not self.started:
             self.first(cpu.probes)

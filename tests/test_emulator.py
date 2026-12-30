@@ -43,6 +43,11 @@ def test_a_call_added_after_a_run_is_made():
     assert seen == [AT + 4]
 
 
+def test_a_cpu_feature_that_is_not_known_is_refused():
+    with pytest.raises(ValueError, match="no CPU feature x87"):
+        Cpu("arm", features=["x87"])
+
+
 def test_a_cpu_goes_to_the_registers_it_maps():
     device = Device()
     cpu = make_cpu(0xE5901004, 0xE5C01008)  # ldr r1, [r0, #4]; strb r1, [r0, #8]
@@ -198,6 +203,7 @@ def test_rom_runs():
         (lambda: Cpu("arm").mem_map(AT + 1, 0x1000), "0x1000 bytes at 0x1001: not whole pages"),
         (lambda: Cpu("arm").map_ram(AT, 0x10), "0x10 bytes at 0x1000: not whole pages"),
         (lambda: make_cpu().map_ram(0, 0x2000), "0x2000 bytes at 0x0: 0x1000-0x1fff is mapped"),
+        (lambda: Cpu("arm64", features=["rmr"]), "no CPU feature rmr for arm64"),
         (lambda: make_cpu().run(AT, seconds=-1), "seconds"),
     ],
 )

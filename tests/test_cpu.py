@@ -1,0 +1,65 @@
+import struct
+
+import pytest
+import unicorn
+import unicorn.arm_const as A
+from programs import make_cpu, words
+
+from bootbench import cpu
+from bootbench.emulator import Cpu
+
+R1, R5 = A.UC_ARM_REG_R0 + 1, A.UC_ARM_REG_R0 + 5
+
+
+def test_a_warm_reset_request_can_come_from_lr():
+    # mov lr, #1; mcr p15, 0, lr, c12, c0, 2
+    uc = make_cpu(0xE3A0E001, 0xEE0CEF50)
+    reset = cpu.WarmReset()
+    uc.hook_add(unicorn.UC_HOOK_INSN_INVALID, reset.on_invalid)
+    uc.emu_start(0x1000, 0x1008)
+    assert reset.rmr == cpu.AA64
+
+
+def test_a_warm_reset_stops_at_a_wfi_that_ran_before():
+    cpu = Cpu("arm", features=["rmr"])
+    cpu.mem_map(0x1000, 0x1000)
+    cpu.mem_write(0x1000, words(0xEE0C0F50, 0xE320F003))  # mcr p15, 0, r0, c12, c0, 2; wfi
+    cpu.run(0x1004)
+    assert cpu.warm_reset.regs is None
+    cpu.write("r0", 3)
+    cpu.run(0x1000)
+    assert cpu.warm_reset.regs[0] == 3
+
+
+def test_a_warm_reset_stops_at_the_wfi_after_rr_is_set(capsys):
+    # mov r0, #3; mcr p15, 0, r0, c12, c0, 2; mrc p15, 0, r1, c12, c0, 2; wfi; mov r5, #1
+    uc = make_cpu(0xE3A00003, 0xEE0C0F50, 0xEE1C1F50, 0xE320F003, 0xE3A05001)
+    reset = cpu.WarmReset()
+    uc.hook_add(unicorn.UC_HOOK_INSN_INVALID, reset.on_invalid)
+    uc.emu_start(0x1000, 0x1014)
+    assert reset.rmr == cpu.AA64 | cpu.RR
+    assert reset.regs[:2] == [3, 3]
+    assert uc.reg_read(R5) == 0
+    assert capsys.readouterr().out == "warm reset at the wfi at 0x100c\n"
+
+
+def test_arm_regs_reads_from_r0():
+    uc = make_cpu()
+    uc.reg_write(R1, 7)
+    assert cpu.arm_regs(uc, 3) == [0, 7, 0]
+
+
+@pytest.mark.parametrize(
+    ("feature", "word"),
+    [
+        ("rmr", 0xEE1C1F50),  # mrc p15, 0, r1, c12, c0, 2
+    ],
+)
+def test_what_a_core_lacks_is_answered_in_thumb(feature, word):
+    core = Cpu("arm", features=[feature])
+    core.mem_map(0x1000, 0x1000)
+    # The register move, then: movs r5, #1
+    core.mem_write(0x1000, struct.pack("<3H", word >> 16, word & 0xFFFF, 0x2501))
+    core.write("r1", 9)
+    assert core.run(0x1001, 0x1006).reached
+    assert (core.read("r1"), core.read("r5")) == (0, 1)

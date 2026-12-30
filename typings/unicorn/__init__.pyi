@@ -6,6 +6,7 @@ from typing import Any
 UC_ARCH_ARM: int
 UC_ARCH_ARM64: int
 UC_HOOK_CODE: int
+UC_HOOK_INSN_INVALID: int
 UC_HOOK_MEM_READ: int
 UC_HOOK_MEM_UNMAPPED: int
 UC_HOOK_MEM_WRITE: int
@@ -17,6 +18,7 @@ UC_PROT_READ: int
 
 # What each kind of hook calls, by what it is given.
 type _OnBlock = Callable[[Uc, int, int, Any], object]
+type _OnInvalid = Callable[[Uc, Any], object]
 type _OnMemory = Callable[[Uc, int, int, int, int, Any], object]
 
 class Uc:
@@ -33,7 +35,7 @@ class Uc:
     def hook_add(
         self,
         htype: int,
-        callback: _OnBlock | _OnMemory,
+        callback: _OnBlock | _OnInvalid | _OnMemory,
         user_data: Any = None,
         begin: int = 1,
         end: int = 0,

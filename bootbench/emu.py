@@ -24,6 +24,8 @@ import unicorn
 import unicorn.arm64_const as A64
 import unicorn.arm_const as A
 
+from .cpu import THUMB
+
 # The stop of the run in progress.
 CURRENT: list[Callable[[], None]] = []
 # Set by `interrupt`: every run ends at once, so its caller can still write what it
@@ -31,8 +33,6 @@ CURRENT: list[Callable[[], None]] = []
 INTERRUPTED = threading.Event()
 # An address no code is at, for a 32-bit run with nowhere to stop.
 NOWHERE = 0xFFFFFFFF
-# CPSR's Thumb bit.
-THUMB = 0x20
 # `b .` in each instruction set, with the alignment it is found at.
 TO_SELF = {
     "arm": (b"\xfe\xff\xff\xea", 4),
