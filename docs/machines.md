@@ -134,7 +134,7 @@ A 64-bit kernel runs in slices, on the machine's loop:
 - `kernel.poll_log()` prints what is new in the kernel's log, and `kernel.detach()` ends the run. The
   log is found in memory for Linux before 5.10. A later kernel has to print to a UART.
 
-`virt.py` shows the whole of it.
+`virt.py` shows the whole of it, and of a 32-bit kernel.
 
 A 32-bit kernel has a loop of its own: `kernel.run(entry, seconds=0)`, and then
 `kernel.report()`. `kernel.reset` is whether the board's reset ended the run.
@@ -153,7 +153,7 @@ A 32-bit kernel has a loop of its own: `kernel.run(entry, seconds=0)`, and then
 | `el3.py` | EL3, for firmware that runs there. Unicorn runs it at EL1, so each access to an EL3 register traps and is answered |
 | `kernel/` | a kernel in slices, its exceptions, its interrupt controller and its timer |
 | `fdt.py`, `printk.py` | a device tree, and a kernel's log |
-| `virt.py` | a made-up board for a stock kernel |
+| `virt.py` | a made-up board for a stock kernel, 32-bit or 64-bit |
 
 Unicorn keeps no time. A kernel gets a counter that follows the computer's clock, more slowly.
 When the kernel idles, the counter jumps to the next timer event.

@@ -1,0 +1,8 @@
+# Boots Alpine Linux's own 32-bit kernel, as `alpine64.toml` does its 64-bit one.
+# Fetch both files first, as the README says.
+machine = "bootbench.virt"
+
+[options]
+append = 'earlycon rdinit=/bin/busybox -- sh -c "busybox uname -a; busybox poweroff -f"'
+initrd = "initramfs-lts"
+kernel = "vmlinuz-lts"

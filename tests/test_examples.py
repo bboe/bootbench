@@ -39,8 +39,9 @@ def example(capsys):
     return run
 
 
-def test_alpine_gives_only_options_the_board_takes():
-    config = tomllib.loads((EXAMPLES / "alpine64.toml").read_text())
+@pytest.mark.parametrize("name", ["alpine64.toml", "alpine32.toml"])
+def test_alpine_gives_only_options_the_board_takes(name):
+    config = tomllib.loads((EXAMPLES / name).read_text())
     assert config["machine"] == virt.__name__
     assert config["options"].keys() <= virt.OPTIONS.keys()
 

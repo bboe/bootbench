@@ -146,6 +146,15 @@ the kernel turned the board off
 stopped after 0.0 s, by a hook or at a wfi nothing wakes
 ```
 
+**[`alpine32.toml`](examples/alpine32.toml)** does the same with a stock 32-bit kernel, on the same
+board:
+
+```sh
+url=https://dl-cdn.alpinelinux.org/alpine/v3.20/releases/armv7/netboot
+curl -fL -O $url/vmlinuz-lts -O $url/initramfs-lts
+uv run bootbench run examples/alpine32.toml
+```
+
 ## Probes
 
 They work with any machine. Each can be given again, and goes on every CPU of the run, but for
@@ -186,7 +195,7 @@ nothing of bootbench. [docs/machines.md](docs/machines.md) lists what it is give
 ## Status
 
 It is young: names that a machine uses can change before version 1.0. The support for firmware at
-EL3 has tests and no example yet. The rest boots the kernel above.
+EL3 has tests and no example yet. The rest boots the kernels above.
 
 bootbench was written with Claude, an AI model, as its commits say. Each one passes the tests, the
 type checker and the linter. To work on it, start with [CLAUDE.md](CLAUDE.md), which is for people
