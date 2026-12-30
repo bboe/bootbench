@@ -21,6 +21,7 @@ can change before version 1.0. [`examples/`](../examples/) has small machines, w
 
 | feature | is |
 | --- | --- |
+| `gicv3` | the GICv3 CPU interface, in a 32-bit core |
 | `rmr` | the warm reset of a 32-bit core into 64-bit code. The run ends there, and `cpu.warm_reset.regs` holds r0-r12 |
 
 ## A CPU

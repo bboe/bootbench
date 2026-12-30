@@ -11,7 +11,7 @@ import unicorn.arm64_const as A64
 import unicorn.arm_const as A
 
 from . import emu, ram
-from .cpu import THUMB, WarmReset
+from .cpu import THUMB, WarmReset, gicv3_cpu_interface
 from .probes import Probes
 from .protocols import Registers
 from .window import map_window
@@ -23,7 +23,7 @@ type Note = Callable[[emu.Outcome], None]
 ARCHITECTURES = {"arm": unicorn.UC_ARCH_ARM, "arm64": unicorn.UC_ARCH_ARM64}
 # What a core is when a machine names no model.
 DEFAULT_MODELS = {"arm": "cortex-a7", "arm64": "cortex-a57"}
-FEATURES = {"arm": ("rmr",), "arm64": ()}
+FEATURES = {"arm": ("gicv3", "rmr"), "arm64": ()}
 MODELS = {
     ("arm", "cortex-a7"): A.UC_CPU_ARM_CORTEX_A7,
     ("arm64", "cortex-a57"): A64.UC_CPU_ARM64_A57,
@@ -57,8 +57,8 @@ PAGE = 0x1000
 class Cpu:
     """One CPU. A device model can use it as the memory its DMA reaches.
 
-    `features` names what the machine's part has and Unicorn lacks: `rmr`, a warm
-    reset into 64-bit code.
+    `features` names what the machine's part has and Unicorn lacks: `gicv3`, the
+    interrupt controller's registers in CP15, and `rmr`, a warm reset into 64-bit code.
     """
 
     def __init__(
@@ -92,9 +92,12 @@ class Cpu:
             self._add(feature)
 
     def _add(self, feature: str) -> None:
-        if feature == "rmr":
-            self.warm_reset = WarmReset()
-            self.uc.hook_add(unicorn.UC_HOOK_INSN_INVALID, self.warm_reset.on_invalid)
+        match feature:
+            case "gicv3":
+                gicv3_cpu_interface(self.uc)
+            case _:
+                self.warm_reset = WarmReset()
+                self.uc.hook_add(unicorn.UC_HOOK_INSN_INVALID, self.warm_reset.on_invalid)
 
     def _check_free(self, start: int, size: int) -> None:
         """Refuse a range that cannot be mapped, which Unicorn does with less to go by."""

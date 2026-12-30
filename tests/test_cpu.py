@@ -8,7 +8,7 @@ from programs import make_cpu, words
 from bootbench import cpu
 from bootbench.emulator import Cpu
 
-R1, R5 = A.UC_ARM_REG_R0 + 1, A.UC_ARM_REG_R0 + 5
+R0, R1, R2, R5 = (A.UC_ARM_REG_R0 + n for n in (0, 1, 2, 5))
 
 
 def test_a_warm_reset_request_can_come_from_lr():
@@ -49,9 +49,35 @@ def test_arm_regs_reads_from_r0():
     assert cpu.arm_regs(uc, 3) == [0, 7, 0]
 
 
+def test_the_gic_cpu_interface_leaves_other_invalid_instructions():
+    uc = make_cpu(0xEC510F1F)  # mrrc p15, #1, r0, r1, c15
+    cpu.gicv3_cpu_interface(uc)
+    with pytest.raises(unicorn.UcError):
+        uc.emu_start(0x1000, 0x1004)
+
+
+def test_the_gic_cpu_interface_reads_back_what_was_written():
+    # mov r0, #0xf0; mcr p15, 0, r0, c4, c6, 0; mrc p15, 0, r1, c4, c6, 0;
+    # mrc p15, 0, r2, c12, c12, 7
+    uc = make_cpu(0xE3A000F0, 0xEE040F16, 0xEE141F16, 0xEE1C2FFC)
+    uc.reg_write(R2, 5)
+    cpu.gicv3_cpu_interface(uc)
+    uc.emu_start(0x1000, 0x1010)
+    assert (uc.reg_read(R1), uc.reg_read(R2)) == (0xF0, 0)
+
+
+def test_the_gic_cpu_interface_reads_into_lr():
+    uc = make_cpu(0xEE14EF16)  # mrc p15, 0, lr, c4, c6, 0
+    uc.reg_write(A.UC_ARM_REG_LR, 5)
+    cpu.gicv3_cpu_interface(uc)
+    uc.emu_start(0x1000, 0x1004)
+    assert uc.reg_read(A.UC_ARM_REG_LR) == 0
+
+
 @pytest.mark.parametrize(
     ("feature", "word"),
     [
+        ("gicv3", 0xEE141F16),  # mrc p15, 0, r1, c4, c6, 0
         ("rmr", 0xEE1C1F50),  # mrc p15, 0, r1, c12, c0, 2
     ],
 )

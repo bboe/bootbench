@@ -10,6 +10,9 @@ import struct
 import unicorn
 import unicorn.arm_const as A
 
+# The CP15 `(CRn, CRm)` pairs the GICv3 CPU interface answers on, which Unicorn's
+# 32-bit ARM cores do not implement: the `ICC_*` block, and the priority mask.
+GICV3_CP15 = frozenset(((12, 8), (12, 9), (12, 11), (12, 12), (4, 6)))
 # CPSR's Thumb bit.
 THUMB = 0x20
 # `mrc` or `mcr p15, 0, rt, c12, c0, 2`, RMR, with the direction bit and rt masked
@@ -67,6 +70,41 @@ class WarmReset:
 def arm_regs(uc: unicorn.Uc, count: int = 13) -> list[int]:
     """r0 up, `count` of them, from a 32-bit CPU."""
     return [uc.reg_read(A.UC_ARM_REG_R0 + n) for n in range(count)]
+
+
+def gicv3_cpu_interface(uc: unicorn.Uc) -> None:
+    """Answer the GICv3 CPU interface registers Unicorn's 32-bit ARM core lacks.
+
+    An ARMv8 part's 32-bit code reaches that interface through CP15, as
+    `mrc p15, #N, rX, c12, c12, #M` and the priority mask at `c4, c6`. No ARM CPU
+    Unicorn builds implements those, so the instruction raises "invalid" and the run
+    stops. They are registers, not behavior: answering a read with what was last
+    written, and absorbing a write, takes the code past its own setup. Nothing here
+    delivers an interrupt, which is the interface's other half. Any other instruction
+    Unicorn calls invalid still stops the run.
+    """
+    # By the four numbers that name a CP15 register: opc1, CRn, CRm and opc2.
+    kept: dict[tuple[int, int, int, int], int] = {}
+
+    def handle(uc: unicorn.Uc, data: object) -> bool:
+        _, word = instruction(uc)
+        # mrc/mcr: bits 27-24 are 1110 and bit 4 is 1; bits 11-8 name the coprocessor.
+        if word & 0x0F000010 != 0x0E000010 or ((word >> 8) & 0xF) != 0xF:
+            return False
+        opc1, read, crn = (word >> 21) & 7, (word >> 20) & 1, (word >> 16) & 0xF
+        rt, opc2, crm = (word >> 12) & 0xF, (word >> 5) & 7, word & 0xF
+        if (crn, crm) not in GICV3_CP15:
+            return False
+        at = register(rt)
+        where = (opc1, crn, crm, opc2)
+        if read:
+            uc.reg_write(at, kept.get(where, 0))
+        else:
+            kept[where] = uc.reg_read(at)
+        step_over(uc)
+        return True
+
+    uc.hook_add(unicorn.UC_HOOK_INSN_INVALID, handle)
 
 
 def instruction(uc: unicorn.Uc) -> tuple[int, int]:
