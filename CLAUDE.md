@@ -13,6 +13,8 @@ uvx pre-commit run --all-files
 uv run bootbench run --machine examples/hello.py
 ```
 
+A tag `vX.Y.Z` publishes to PyPI. It has to match the version in `pyproject.toml`.
+
 ## Rules
 
 - **Know no board.** What knows a vendor or a part goes in a machine, and not here.
