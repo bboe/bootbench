@@ -83,13 +83,13 @@ uv run pytest
 ```
 
 On a computer with an arm64 CPU, some 32-bit NEON code ends the whole program with `SIGILL`. That
-is a fault of Unicorn 2.1.4, and [`vendor/unicorn`](vendor/unicorn/README.md) has a build without it.
+is a fault of Unicorn 2.1.4, and [`vendor/unicorn`](https://github.com/bboe/bootbench/blob/main/vendor/unicorn/README.md) has a build without it.
 
 ## Examples
 
-Each is one file in [`examples/`](examples/).
+Each is one file in [`examples/`](https://github.com/bboe/bootbench/tree/main/examples/).
 
-**[`hello.py`](examples/hello.py)** is the smallest board: a CPU, some memory and a serial port.
+**[`hello.py`](https://github.com/bboe/bootbench/blob/main/examples/hello.py)** is the smallest board: a CPU, some memory and a serial port.
 Start here to write your own.
 
 ```console
@@ -98,7 +98,7 @@ hello from an emulated board
 parked at 0x80000018: a branch to itself
 ```
 
-**[`firmware.py`](examples/firmware.py)** takes a first look at firmware for a board that you know
+**[`firmware.py`](https://github.com/bboe/bootbench/blob/main/examples/firmware.py)** takes a first look at firmware for a board that you know
 little about. When a run hangs, the register it read most is what it waits for. Answer that one,
 and go on to the next. Here is firmware of eleven instructions to try it on. It waits for a serial
 port to be ready, and then prints:
@@ -118,7 +118,7 @@ pc=0x80000028
 register 0x10000014 was read 1 times
 ```
 
-**[`chain.py`](examples/chain.py)** boots as many parts do: a 32-bit boot ROM copies firmware out
+**[`chain.py`](https://github.com/bboe/bootbench/blob/main/examples/chain.py)** boots as many parts do: a 32-bit boot ROM copies firmware out
 of flash, and resets the core into 64-bit code. A probe shows who wrote the first word of it:
 
 ```console
@@ -129,8 +129,8 @@ the ROM reset the core into 64-bit code at 0x40000000
 parked at 0x40000020: a branch to itself
 ```
 
-**[`alpine64.toml`](examples/alpine64.toml)** boots a stock 64-bit Linux kernel to a program in user
-space, in about half a minute. Its board is [`bootbench.virt`](bootbench/virt.py). A TOML file
+**[`alpine64.toml`](https://github.com/bboe/bootbench/blob/main/examples/alpine64.toml)** boots a stock 64-bit Linux kernel to a program in user
+space, in about half a minute. Its board is [`bootbench.virt`](https://github.com/bboe/bootbench/blob/main/bootbench/virt.py). A TOML file
 gives a machine and its options, so that they need not be typed:
 
 ```console
@@ -146,7 +146,7 @@ the kernel turned the board off
 stopped after 0.0 s, by a hook or at a wfi nothing wakes
 ```
 
-**[`alpine32.toml`](examples/alpine32.toml)** does the same with a stock 32-bit kernel, on the same
+**[`alpine32.toml`](https://github.com/bboe/bootbench/blob/main/examples/alpine32.toml)** does the same with a stock 32-bit kernel, on the same
 board:
 
 ```sh
@@ -179,7 +179,7 @@ command fails when the last run of any CPU ended at a fault.
 ## Writing a machine
 
 A machine is a module, or a Python file, with `run(emulator, options)`. It needs to import
-nothing of bootbench. [docs/machines.md](docs/machines.md) lists what it is given.
+nothing of bootbench. [docs/machines.md](https://github.com/bboe/bootbench/blob/main/docs/machines.md) lists what it is given.
 
 ## Limits
 
@@ -198,12 +198,12 @@ It is young: names that a machine uses can change before version 1.0. The suppor
 EL3 has tests and no example yet. The rest boots the kernels above.
 
 bootbench was written with Claude, an AI model, as its commits say. Each one passes the tests, the
-type checker and the linter. To work on it, start with [CLAUDE.md](CLAUDE.md), which is for people
+type checker and the linter. To work on it, start with [CLAUDE.md](https://github.com/bboe/bootbench/blob/main/CLAUDE.md), which is for people
 too.
 
 ## License
 
 Copyright (C) 2026 Bryce Boe
 
-[GNU General Public License](LICENSE), version 2 or, at your option, any later version. Unicorn is
+[GNU General Public License](https://github.com/bboe/bootbench/blob/main/LICENSE), version 2 or, at your option, any later version. Unicorn is
 under version 2 of it.
