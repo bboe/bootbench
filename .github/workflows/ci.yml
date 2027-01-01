@@ -15,6 +15,28 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
       - run: uvx pre-commit run --all-files
+  linux:
+    name: boot ${{ matrix.example }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+      # The folder of one point release, whose files do not change.
+      - run: curl -fL --retry 3 --remote-name-all "$URL/vmlinuz-$FLAVOR" "$URL/initramfs-$FLAVOR"
+        env:
+          FLAVOR: ${{ matrix.flavor }}
+          URL: https://dl-cdn.alpinelinux.org/alpine/v3.20/releases/${{ matrix.arch }}/netboot-3.20.10
+      - run: uv run --locked --no-dev bootbench run examples/${{ matrix.example }}.toml budget=0 | tee boot.txt
+        shell: bash
+      # A kernel that panics is no failure of the command. This is what its first program prints.
+      - run: grep '^Linux (none)' boot.txt
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: aarch64, example: alpine64, flavor: virt }
+          - { arch: armv7, example: alpine32, flavor: lts }
+    timeout-minutes: 10
   test:
     env:
       UV_PYTHON: ${{ matrix.python }}
