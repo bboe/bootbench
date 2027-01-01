@@ -39,7 +39,7 @@ def run(emulator, options):
 ```
 
 ```console
-$ bootbench run --machine board.py
+$ uvx bootbench run --machine board.py
 !
 parked at 0x8000000c: a branch to itself
 ```
@@ -68,13 +68,17 @@ When bootbench lacks something that Unicorn has, `cpu.uc` is the Unicorn instanc
 
 ## Setup
 
-You need macOS or Linux, and [uv](https://docs.astral.sh/uv/). This installs the command:
+You need macOS or Linux, and [uv](https://docs.astral.sh/uv/). `uvx` runs bootbench from PyPI, with
+nothing to install first:
 
 ```sh
-uv tool install git+https://github.com/bboe/bootbench
+uvx bootbench run --machine board.py
 ```
 
-The examples and the tests need a clone, where `uv run bootbench` is the command:
+`uvx --with PACKAGE bootbench` adds a package that your machine imports, or that holds it. To have
+`bootbench` as a command of its own, use `uv tool install bootbench`.
+
+The examples and the tests need a clone, where `uv run bootbench` runs the clone's own code:
 
 ```sh
 git clone https://github.com/bboe/bootbench
