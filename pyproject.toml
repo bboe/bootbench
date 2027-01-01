@@ -11,7 +11,7 @@ dev = [
 
 [project]
 name = "bootbench"
-version = "0.1.0"
+version = "0.1.0a1"
 description = "Boot real ARM firmware on a board you write in Python"
 readme = "README.md"
 requires-python = ">=3.12"
