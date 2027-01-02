@@ -5,6 +5,8 @@ import sys
 
 import pytest
 
+from bootbench import blockstop
+
 # A 32-bit `vshl.u64 d2, d4, d17`, which QEMU expands with a negation of one
 # 64-bit lane. Unicorn 2.1.4's arm64 backend encodes that as an unallocated
 # vector instruction and the host dies of SIGILL; `vendor/unicorn` patches it.
@@ -40,3 +42,8 @@ def test_a_neon_shift_of_one_64_bit_lane_runs():
     assert done.returncode == 0, done.stderr
     # A shift by -1, a right shift of the unsigned lane.
     assert done.stdout.strip() == "0x4000000000000000"
+
+
+@pytest.mark.skipif(not patched(), reason="this needs the Unicorn in vendor/unicorn")
+def test_a_stop_from_another_thread_is_exact():
+    assert blockstop.exact()

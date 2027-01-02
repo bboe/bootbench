@@ -87,7 +87,7 @@ uv run pytest
 ```
 
 On a computer with an arm64 CPU, some 32-bit NEON code ends the whole program with `SIGILL`. That
-is a fault of Unicorn 2.1.4, and [`vendor/unicorn`](https://github.com/bboe/bootbench/blob/main/vendor/unicorn/README.md) has a build without it.
+is a fault of Unicorn 2.1.4, and [`vendor/unicorn`](https://github.com/bboe/bootbench/blob/main/vendor/unicorn/README.md) has a build without it. Kernels also boot faster on that build.
 
 ## Examples
 

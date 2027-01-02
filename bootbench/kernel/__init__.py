@@ -25,4 +25,5 @@ def self_test() -> None:
     the outer run too. So `emulator.Cpu` calls this before a run whose hook can build a kernel.
     """
     blockstop.works()
+    blockstop.exact()
     Aarch32.works()

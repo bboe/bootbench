@@ -9,9 +9,13 @@ from bootbench import blockstop
 LOOP = (0xE2800001, 0xE5912000, 0xEAFFFFFC)
 
 
-@pytest.fixture(params=["native", "python"])
+@pytest.fixture(params=["exact", "native", "python"])
 def looping(request, monkeypatch):
     """A CPU whose loop asks for a stop at each tenth load, and that stop."""
+    if request.param != "exact":
+        monkeypatch.setattr(blockstop, "exact", lambda: False)
+    elif not blockstop.exact():
+        pytest.skip("this Unicorn's own stop is not exact")
     if request.param == "python":
         monkeypatch.setattr(blockstop, "works", lambda: False)
     uc = make_cpu(*LOOP)
