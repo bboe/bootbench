@@ -41,6 +41,9 @@ TO_SELF = {
     "thumb": (b"\xfe\xe7", 2),
 }
 
+# The parks found in each range of code, with the bytes that were searched.
+type Searched = dict[tuple[int, int], tuple[bytearray, set[int]]]
+
 
 class _Guard:
     """Stops one run, after `seconds` or when `interrupt` asks, and never the next one.
@@ -145,15 +148,19 @@ class Outcome(NamedTuple):
         return self.text
 
 
-def _find_parks(uc: unicorn.Uc, code: Iterable[tuple[int, int]]) -> set[int]:
-    """Where an instruction in `code` would branch to itself, in any mode of the CPU."""
+def _find_parks(uc: unicorn.Uc, code: Iterable[tuple[int, int]], searched: Searched) -> set[int]:
+    """Where an instruction in `code` would branch to itself, in any mode of the CPU.
+
+    Code whose bytes are as `searched` has them is not searched again, or a caller that
+    runs in short slices would pay for the search in each one.
+    """
     parks: set[int] = set()
     for start, length in code:
-        data = bytes(uc.mem_read(start, length))
-        for mode in ("arm64",) if _is_arm64(uc) else ("arm", "thumb"):
-            word, align = TO_SELF[mode]
-            found = (start + m.start() for m in re.finditer(re.escape(word), data))
-            parks.update(at for at in found if at % align == 0)
+        data: bytearray = uc.mem_read(start, length)
+        known = searched.get((start, length))
+        if known is None or known[0] != data:
+            known = searched[start, length] = (data, _parks_in(data, start, _is_arm64(uc)))
+        parks |= known[1]
     return parks
 
 
@@ -169,6 +176,15 @@ def _parked(uc: unicorn.Uc, pc: int) -> bool:
         mode = "thumb" if uc.reg_read(A.UC_ARM_REG_CPSR) & THUMB else "arm"
     word, _ = TO_SELF[mode]
     return bytes(uc.mem_read(pc, len(word))) == word
+
+
+def _parks_in(data: bytearray, start: int, arm64: bool) -> set[int]:
+    parks: set[int] = set()
+    for mode in ("arm64",) if arm64 else ("arm", "thumb"):
+        word, align = TO_SELF[mode]
+        found = (start + m.start() for m in re.finditer(re.escape(word), data))
+        parks.update(at for at in found if at % align == 0)
+    return parks
 
 
 def _pc(uc: unicorn.Uc) -> int:
@@ -216,6 +232,7 @@ def run(
     stop: Callable[[], None] | None = None,
     exits: Iterable[int] = (),
     taken: int | None = None,
+    searched: Searched | None = None,
 ) -> Outcome:
     """Run from `begin` to `until`; return why the run ended, or raise Unicorn's error.
 
@@ -224,8 +241,9 @@ def run(
     after the stop: see `blockstop.BlockStop`. `exits` are more addresses to
     stop at, as `kernel.Kernel.exits` are. `taken` is an address where a hook gives the
     CPU to other code, so a branch to itself there does not end the run.
+    `searched` keeps what was found in `code` from one run of a CPU to its next.
     """
-    parks = _find_parks(uc, code) - {taken}
+    parks = _find_parks(uc, code, {} if searched is None else searched) - {taken}
     stops = parks | {until} | set(exits)
     uc.ctl_exits_enabled(True)
     # Unicorn checks for an exit when it translates a block, so a block translated

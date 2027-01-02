@@ -111,6 +111,7 @@ class Cpu:
         self.uc = uc = unicorn.Uc(ARCHITECTURES[arch], unicorn.UC_MODE_ARM)
         uc.ctl_set_cpu_model(MODELS[arch, model])
         self.probes = Probes(uc)
+        self.searched: emu.Searched = {}
         # What `share_memory` made, which must outlive the mappings.
         self.shared: list[ctypes.Array[ctypes.c_char]] = []
         # Stays None on a part that has no such reset.
@@ -326,7 +327,18 @@ class Cpu:
             stop.clear()
         try:
             request = None if stop is None else stop.request
-            outcome = emu.run(self.uc, begin, until, seconds, count, code, request, exits, taken)
+            outcome = emu.run(
+                self.uc,
+                begin,
+                until,
+                seconds,
+                count,
+                code,
+                request,
+                exits,
+                taken,
+                self.searched,
+            )
             # The stop can be asked for just as the run ends for another reason.
             cut = outcome.stopped and stop is not None and stop.asked_for
             outcome = outcome._replace(cut=cut)

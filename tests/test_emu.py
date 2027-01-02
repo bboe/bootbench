@@ -6,7 +6,7 @@ import pytest
 import unicorn
 import unicorn.arm64_const as A64
 import unicorn.arm_const as A
-from programs import make_cpu
+from programs import make_cpu, words
 
 from bootbench import emu
 
@@ -156,6 +156,24 @@ def test_run_raises_unicorns_error_and_forgets_the_run():
         emu.run(uc, 0x1000, emu.NOWHERE, 5, 0, CODE)
     assert emu.CURRENT == []
     assert gc.isenabled()
+
+
+def test_run_searches_code_again_only_when_it_changed(monkeypatch):
+    searches, search = [], emu._parks_in
+
+    def count(*args):
+        searches.append(args)
+        return search(*args)
+
+    monkeypatch.setattr(emu, "_parks_in", count)
+    uc, searched = make_cpu(0xE3A00001, 0xE3A00001, 0xEAFFFFFE), {}  # mov r0, #1, twice; b .
+    for _ in range(2):
+        outcome = emu.run(uc, 0x1000, emu.NOWHERE, 5, 0, CODE, searched=searched)
+        assert (outcome.parked, outcome.pc, len(searches)) == (True, 0x1008, 1)
+    uc.mem_write(0x1004, words(0xEAFFFFFE))
+    uc.ctl_remove_cache(0x1000, 0x1008)
+    outcome = emu.run(uc, 0x1000, emu.NOWHERE, 5, 0, CODE, searched=searched)
+    assert (outcome.parked, outcome.pc, len(searches)) == (True, 0x1004, 2)
 
 
 def test_run_stops_through_the_callers_own_stop():
