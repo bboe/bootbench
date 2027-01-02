@@ -95,6 +95,27 @@ def test_a_machine_that_reaches_past_memory_ends_the_run():
     assert str(cpu.run(AT, AT + 4)).startswith("UcError ")
 
 
+def test_a_new_block_is_told_of_once_before_it_runs():
+    # mov r1, #3; loop: subs r1, r1, #1; bne loop; mov r0, #1; b .
+    cpu = make_cpu(0xE3A01003, 0xE2511001, 0x1AFFFFFD, 0xE3A00001, 0xEAFFFFFE)
+    loop, after = AT + 4, AT + 12
+    seen = []
+
+    def act(address):
+        seen.append((address, cpu.read("r0")))
+        if address == after:
+            cpu.stop()
+
+    cpu.on_new_block(AT, after, act)
+    assert cpu.run(AT, seconds=5).pc == after
+    assert seen == [(loop, 0), (after, 0)]
+    cpu.run(AT, seconds=0.02)
+    assert len(seen) == 2
+    cpu.ctl_remove_cache(AT, after + 4)
+    assert cpu.run(AT, seconds=5).pc == after
+    assert seen[2:] == [(AT, 1), (loop, 1), (after, 1)]
+
+
 def test_a_page_beside_the_registers_can_be_missing():
     cpu, device = make_cpu(0xE5901000), Device()  # ldr r1, [r0]
     cpu.map_registers(device)

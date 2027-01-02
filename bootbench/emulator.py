@@ -7,6 +7,7 @@ it is given, and needs to import nothing of this package: it goes by the names h
 import ctypes
 import functools
 from collections.abc import Callable, Collection, Iterable
+from typing import Any
 
 import unicorn
 import unicorn.arm64_const as A64
@@ -264,6 +265,19 @@ class Cpu:
     def on_exception(self, act: Callable[[Trap], object]) -> None:
         """Call `act` with each exception, which the CPU does not take by itself."""
         self.uc.hook_add(unicorn.UC_HOOK_INTR, lambda uc, number, data: act(Trap(number)))
+
+    def on_new_block(self, start: int, end: int, act: Callable[[int], object]) -> None:
+        """Call `act` with each block that starts in `start`-`end`, before it first runs.
+
+        Unicorn calls it as it translates a block, so a loop costs nothing after its first
+        turn, and a block whose translation is dropped is new again. The first block the
+        CPU ever runs is not reported.
+        """
+
+        def call(uc: unicorn.Uc, block: Any, last: Any, data: Any) -> None:
+            act(block.pc)
+
+        self.uc.hook_add(unicorn.UC_HOOK_EDGE_GENERATED, call, begin=start, end=end)
 
     def read(self, name: str) -> int:
         """The register `name`: `r0`, `x0`, `sp`, `lr`, `pc`, `cpsr`, `pstate`, `sctlr`."""

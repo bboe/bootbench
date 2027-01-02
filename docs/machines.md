@@ -56,6 +56,7 @@ While a register is answered, `pc` reads as the start of the block of code that 
 | `stop()` | ends the run, from anything that it calls |
 | `on_address(address, act, end=None)` | calls `act(address)` each time the CPU gets there, or to any address up to `end` |
 | `on_block(start, end, act)` | calls `act(address)` for each block that starts in the range |
+| `on_new_block(start, end, act)` | the same, but only before a block first runs, so a loop costs nothing |
 | `on_exception(act)` | calls `act(trap)` for each exception. The CPU does not take it: only a kernel, below, has vectors. A trap is a number, with `smc` and, on a 64-bit CPU, `undefined`. On a 32-bit one an undefined instruction ends the run as a fault |
 | `report()` | prints what the probes kept: `--watch` and `--trace` show nothing without it |
 | `report_unmapped()` | has an access that nothing maps printed as it ends the run |
