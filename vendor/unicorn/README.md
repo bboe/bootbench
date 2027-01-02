@@ -1,7 +1,10 @@
-# Unicorn, with one fix
+# Unicorn, with two fixes
 
 This builds [Unicorn](https://github.com/unicorn-engine/unicorn) 2.1.4 from its source release on
-PyPI, with `backend-fix.patch` applied. bootbench does not need it, and does not install it.
+PyPI, with two patches applied. bootbench does not need it, and does not install it.
+
+A kernel boots faster on it. On an Apple silicon Mac, Alpine's 64-bit boot went from 17.6 to
+12.5 s, and its 32-bit boot from 15.1 to 8.6 s.
 
 You need it when both of these are so:
 
@@ -15,7 +18,15 @@ It takes a C compiler. Put it in front of any command, from the repository's roo
 uv run --with ./vendor/unicorn bootbench run --machine MODULE
 ```
 
-The fix is proposed to Unicorn as [pull request 2547](https://github.com/unicorn-engine/unicorn/pull/2547).
-This folder goes away once a release has it.
+- `backend-fix.patch` is for the `SIGILL`. It is proposed to Unicorn as
+  [pull request 2547](https://github.com/unicorn-engine/unicorn/pull/2547).
+- `stop-fix.patch` makes a stop from another thread land where a block starts. bootbench then
+  needs no hook on every block, which is what makes a kernel faster. Part of it is by
+  rerednawyerg, who proposed much the same in pull requests
+  [2427](https://github.com/unicorn-engine/unicorn/pull/2427),
+  [2505](https://github.com/unicorn-engine/unicorn/pull/2505) and
+  [2506](https://github.com/unicorn-engine/unicorn/pull/2506). The patch says what differs.
 
-Unicorn is under the GNU General Public License, version 2, and so is the patch.
+This folder goes away once a release has both.
+
+Unicorn is under the GNU General Public License, version 2, and so are the patches.

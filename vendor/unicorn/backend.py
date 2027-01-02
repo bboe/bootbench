@@ -1,11 +1,14 @@
-"""Unicorn 2.1.4 from its PyPI sdist, with `backend-fix.patch` applied.
+"""Unicorn 2.1.4 from its PyPI sdist, with two patches applied.
 
-2.1.4's arm64 JIT backend encodes a 64-bit vector of one 64-bit lane with the
+`backend-fix.patch`: 2.1.4's arm64 JIT backend encodes a 64-bit vector of one 64-bit lane with the
 vector form, which is unallocated, and the host faults on it. QEMU expands a
 32-bit guest's NEON `vshl.u64 d, d, d` that way, so a 32-bit process under a
 64-bit kernel died of SIGILL. Upstream QEMU uses the scalar form; so does the
-patch, which is proposed as https://github.com/unicorn-engine/unicorn/pull/2547. Only the
-arm and aarch64 guests are built, which is all the emulator runs.
+patch, which is proposed as https://github.com/unicorn-engine/unicorn/pull/2547.
+
+`stop-fix.patch`: a stop from another thread is exact. The patch says where it comes from.
+
+Only the arm and aarch64 guests are built, which is all the emulator runs.
 """
 
 import hashlib
@@ -19,7 +22,7 @@ import urllib.request
 from pathlib import Path
 
 HUNK = re.compile(r"^@@ .* @@\n", re.MULTILINE)
-PATCH = Path(__file__).with_name("backend-fix.patch")
+PATCHES = [Path(__file__).with_name(f"{name}-fix.patch") for name in ("backend", "stop")]
 SDIST = (
     "https://files.pythonhosted.org/packages/b2/1b/"
     "b4248aa8422e86de690cf8e85cf8feae4c33405a097d1ebe71570bdaa6f5/unicorn-2.1.4.tar.gz"
@@ -38,7 +41,7 @@ def apply(root, patch):
             old = "".join(line[1:] for line in lines if line[0] in " -")
             new = "".join(line[1:] for line in lines if line[0] in " +")
             if text.count(old) != 1:
-                raise RuntimeError(f"a hunk of {PATCH.name} does not match {name} once")
+                raise RuntimeError(f"a hunk does not match {name} once")
             text = text.replace(old, new)
         path.write_text(text)
 
@@ -50,7 +53,8 @@ def build_wheel(wheel_directory, config_settings=None, metadata_directory=None):
     wheel_directory = os.path.abspath(wheel_directory)
     with tempfile.TemporaryDirectory() as work:
         root = unpack(Path(work))
-        apply(root, PATCH.read_text())
+        for patch in PATCHES:
+            apply(root, patch.read_text())
         prebuild(root)
         here = os.getcwd()
         os.chdir(root)

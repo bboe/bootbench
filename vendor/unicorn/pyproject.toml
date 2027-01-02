@@ -7,3 +7,7 @@ requires = ["setuptools>=64"]
 name = "unicorn"
 version = "2.1.4"
 requires-python = ">=3.12"
+
+[tool.uv]
+# uv builds again only when one of these changes, and by default it does not look at a patch.
+cache-keys = [{ file = "*.patch" }, { file = "backend.py" }, { file = "pyproject.toml" }]

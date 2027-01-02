@@ -1,0 +1,403 @@
+A stop that another thread asks for, or a timeout, ends the run where the next block
+starts. 2.1.4 can stop inside a block, just after a memory access with the PC still at
+it, or miss the stop. A block hook there has been called by then, and a resumed run calls
+it again. A stop can still be lost when a hook runs the same CPU again: the inner run
+clears or takes it.
+
+rerednawyerg proposed much the same to Unicorn before, in
+https://github.com/unicorn-engine/unicorn/pull/2427 and
+https://github.com/unicorn-engine/unicorn/pull/2505. Theirs can also stop between a code
+hook and its instruction, and the hook then runs again. Here the stop waits in a flag of
+its own until the block ends. That a stop from another thread must leave the JIT's write
+protection alone is from 2427.
+
+The change to `skip_sync_pc_on_exit` is rerednawyerg's, from
+https://github.com/unicorn-engine/unicorn/pull/2506: once an interrupt hook had written
+the PC, later stops left an old PC.
+
+--- a/src/include/uc_priv.h
++++ b/src/include/uc_priv.h
+@@ -380,10 +380,16 @@
+     bool timed_out;      // emulation timed out, that can retrieve via
+                          // uc_query(UC_QUERY_TIMEOUT)
+     QemuThread timer;    // timer for emulation timeout
+     uint64_t timeout;    // timeout for uc_emu_start()
+ 
++    // The thread that runs uc_emu_start().
++    QemuThread emu_thread;
++    // Another thread called uc_emu_stop(). It becomes a stop_request once the
++    // current TB has ended.
++    volatile bool stop_pending;
++
+     uint64_t invalid_addr; // invalid address to be accessed
+     int invalid_error;     // invalid memory code: 1 = READ, 2 = WRITE, 3 = CODE
+ 
+     int use_exits;
+     uint64_t exits[UC_MAX_NESTED_LEVEL]; // When multiple exits is not enabled.
+@@ -539,18 +545,10 @@
+         // exit the current TB
+         cpu_exit(uc->cpu);
+     }
+ 
+     return UC_ERR_OK;
+-}
+-
+-static inline void revert_uc_emu_stop(uc_engine *uc)
+-{
+-    uc->stop_request = 0;
+-    uc->cpu->exit_request = 0;
+-    uc->cpu->tcg_exit_req = 0;
+-    uc->cpu->icount_decr_ptr->u16.high = 0;
+ }
+ 
+ #ifdef UNICORN_TRACER
+ #define UC_TRACE_START(loc) trace_start(get_tracer(), loc)
+ #define UC_TRACE_END(loc, fmt, ...)                                            \
+--- a/src/qemu/accel/tcg/cpu-exec.c
++++ b/src/qemu/accel/tcg/cpu-exec.c
+@@ -436,13 +436,15 @@
+     CPUClass *cc = CPU_GET_CLASS(cpu);
+ 
+     /* Clear the interrupt flag now since we're processing
+      * cpu->interrupt_request and cpu->exit_request.
+      * Ensure zeroing happens before reading cpu->exit_request or
+-     * cpu->interrupt_request (see also smp_wmb in cpu_exit())
++     * cpu->interrupt_request (see also smp_wmb in exit_at_next_tb())
+      */
+     cpu_neg(cpu)->icount_decr.u16.high = 0;
++    cpu->tcg_exit_req = 0;
++    smp_mb();
+ 
+     if (unlikely(cpu->interrupt_request)) {
+         int interrupt_request;
+         interrupt_request = cpu->interrupt_request;
+         if (unlikely(cpu->singlestep_enabled & SSTEP_NOIRQ)) {
+--- a/src/qemu/accel/tcg/tcg-runtime.c
++++ b/src/qemu/accel/tcg/tcg-runtime.c
+@@ -163,14 +163,22 @@
+ void HELPER(exit_atomic)(CPUArchState *env)
+ {
+     cpu_loop_exit_atomic(env_cpu(env), GETPC());
+ }
+ 
+-void HELPER(check_exit_request)(void *p, uint32_t in_delay_slot) {
++void HELPER(check_exit_request)(void *p, uint32_t flags) {
+     uc_engine *uc = p;
+ 
+-    if (cpu_loop_exit_requested(uc->cpu) && !in_delay_slot) {
++    if (cpu_loop_exit_requested(uc->cpu) &&
++        !(flags & ~UC_EXIT_CHECK_IN_TB)) {
++        // A memory access has already happened when this runs after it, but the
++        // PC restored below is still its own. So a stop from another thread has
++        // to wait for the next TB, or resuming would do the access twice.
++        if ((flags & UC_EXIT_CHECK_IN_TB) && !uc->cpu->tcg_exit_req) {
++            return;
++        }
++
+         // There are stil something we have to before exiting to be compatible with previous behaviors
+ 
+         // from cpu_tb_exec
+         if (uc->nested_level == 1) {
+             // Only unlock (allow writing to JIT area) if we are the outmost uc_emu_start
+--- a/src/qemu/include/hw/core/cpu.h
++++ b/src/qemu/include/hw/core/cpu.h
+@@ -314,12 +314,12 @@
+     struct uc_struct* uc;
+ 
+     /* pointer to CPUArchState.cc */
+     struct CPUClass *cc;
+ 
+-    // Set to force TCG to stop executing linked TBs for this
+-    // CPU and return to its top level loop.
++    // Set when the emulating thread itself asks for an exit, from a hook or
++    // for a memory error. Only then can TCG exit in the middle of a TB.
+     volatile sig_atomic_t tcg_exit_req;
+ };
+ 
+ #define CPU(obj) ((CPUState *)(obj))
+ #define CPU_CLASS(class) ((CPUClass *)class)
+--- a/src/qemu/include/qemu/atomic.h
++++ b/src/qemu/include/qemu/atomic.h
+@@ -15,13 +15,18 @@
+ #ifndef QEMU_ATOMIC_H
+ #define QEMU_ATOMIC_H
+ 
+ #include "qemu/compiler.h"
+ 
+-// we do not really support multiple CPUs, so we dont care
+-#define smp_mb()
+-#define smp_wmb()
++// we do not really support multiple CPUs, but another thread can stop the one
++#ifdef _MSC_VER
++#include <windows.h>
++#define smp_mb() MemoryBarrier()
++#else
++#define smp_mb() __sync_synchronize()
++#endif
++#define smp_wmb() smp_mb()
+ #define smp_rmb()
+ #define barrier()
+ 
+ /* The variable that receives the old value of an atomically-accessed
+  * variable must be non-qualified, because atomic builtins return values
+--- a/src/qemu/include/qemu/thread.h
++++ b/src/qemu/include/qemu/thread.h
+@@ -18,8 +18,10 @@
+ 
+ int qemu_thread_create(struct uc_struct *uc, QemuThread *thread, const char *name,
+                         void *(*start_routine)(void *),
+                         void *arg, int mode);
+ void *qemu_thread_join(QemuThread *thread);
++void qemu_thread_get_self(QemuThread *thread);
++bool qemu_thread_is_self(QemuThread *thread);
+ void qemu_thread_exit(struct uc_struct *uc, void *retval);
+ 
+ #endif
+--- a/src/qemu/include/tcg/tcg.h
++++ b/src/qemu/include/tcg/tcg.h
+@@ -1572,10 +1572,14 @@
+ #endif
+ }
+ 
+ bool tcg_can_emit_vecop_list(TCGContext *tcg_ctx, const TCGOpcode *, TCGType, unsigned);
+ 
++/* Tells helper_check_exit_request() that it is not at the start of a TB. The
++ * other bits are nonzero in a delay slot. */
++#define UC_EXIT_CHECK_IN_TB (1u << 31)
++
+ void check_exit_request(TCGContext *tcg_ctx);
+ 
+ void tcg_dump_ops(TCGContext *s, bool have_prefs, const char *headline);
+ 
+ struct jit_code_entry {
+--- a/src/qemu/softmmu/cpus.c
++++ b/src/qemu/softmmu/cpus.c
+@@ -22,10 +22,11 @@
+  * THE SOFTWARE.
+  */
+ 
+ #include "sysemu/tcg.h"
+ #include "sysemu/cpus.h"
++#include "qemu/atomic.h"
+ #include "qemu/bitmap.h"
+ #include "tcg/tcg.h"
+ #include "exec/tb-hash.h"
+ #include "accel/tcg/translate-all.h"
+ 
+@@ -79,10 +80,21 @@
+ static void cpu_handle_guest_debug(CPUState *cpu)
+ {
+     cpu->stopped = true;
+ }
+ 
++/* Clear the exit request, but keep a stop that another thread asks for now. */
++static void clear_exit_request(struct uc_struct *uc)
++{
++    uc->cpu->exit_request = 0;
++    /* Pairs with the first smp_wmb in exit_at_next_tb(). */
++    smp_mb();
++    if (uc->stop_pending) {
++        cpu_exit(uc->cpu);
++    }
++}
++
+ static int tcg_cpu_exec(struct uc_struct *uc)
+ {
+     int r;
+     bool finish = false;
+ 
+@@ -93,19 +105,27 @@
+         //                  (cpu->singlestep_enabled & SSTEP_NOTIMER) == 0);
+         if (cpu_can_run(cpu)) {
+             uc->quit_request = false;
+             uc->size_recur_mem = 0;
+             r = cpu_exec(uc, cpu);
++            /* Pairs with the first smp_wmb in exit_at_next_tb(). */
++            smp_mb();
++            if (uc->stop_pending) {
++                uc->stop_pending = false;
++                uc->stop_request = true;
++            }
+ 
+             // quit current TB but continue emulating?
+             if (uc->quit_request && !uc->stop_request) {
+                 // reset stop_request
+                 uc->stop_request = false;
++                // the hook's PC write is in effect; later hooks must sync PC again
++                uc->skip_sync_pc_on_exit = false;
+ 
+                 // resume cpu
+                 cpu->halted = 0;
+-                cpu->exit_request = 0;
++                clear_exit_request(uc);
+                 cpu->exception_index = -1;
+                 cpu_resume(cpu);
+             } else if (uc->stop_request) {
+                 //printf(">>> got STOP request!!!\n");
+                 finish = true;
+@@ -205,11 +225,11 @@
+ 
+ void resume_all_vcpus(struct uc_struct* uc)
+ {
+     CPUState *cpu = uc->cpu;
+     cpu->halted = 0;
+-    cpu->exit_request = 0;
++    clear_exit_request(uc);
+     cpu->exception_index = -1;
+     cpu_resume(cpu);
+     /* static void qemu_tcg_cpu_loop(struct uc_struct *uc) */
+     cpu->created = true;
+     while (true) {
+--- a/src/qemu/tcg/tcg-op.c
++++ b/src/qemu/tcg/tcg-op.c
+@@ -2858,16 +2858,17 @@
+     if (tcg_ctx->uc->no_exit_request) {
+         return;
+     }
+ 
+     TCGv_ptr puc = tcg_const_ptr(tcg_ctx, tcg_ctx->uc);
+-    TCGv_i32 tmp = tcg_const_i32(tcg_ctx, 0);
++    TCGv_i32 tmp = tcg_const_i32(tcg_ctx, UC_EXIT_CHECK_IN_TB);
+     // Unicorn:
+     //    We CANT'T use brcondi_i32 here or we will fail liveness analysis
+     //    because it marks the end of BB
+     if (tcg_ctx->delay_slot_flag != NULL) {
+-        tcg_gen_mov_i32(tcg_ctx, tmp, tcg_ctx->delay_slot_flag);
++        tcg_gen_ori_i32(tcg_ctx, tmp, tcg_ctx->delay_slot_flag,
++                        UC_EXIT_CHECK_IN_TB);
+     }
+     gen_helper_check_exit_request(tcg_ctx, puc, tmp);
+     tcg_temp_free_i32(tcg_ctx, tmp);
+     tcg_temp_free_ptr(tcg_ctx, puc);
+ }
+--- a/src/qemu/util/qemu-thread-posix.c
++++ b/src/qemu/util/qemu-thread-posix.c
+@@ -60,10 +60,20 @@
+     pthread_attr_destroy(&attr);
+ 
+     return 0;
+ }
+ 
++void qemu_thread_get_self(QemuThread *thread)
++{
++    thread->thread = pthread_self();
++}
++
++bool qemu_thread_is_self(QemuThread *thread)
++{
++    return pthread_equal(pthread_self(), thread->thread);
++}
++
+ void qemu_thread_exit(struct uc_struct *uc, void *retval)
+ {
+     pthread_exit(retval);
+ }
+ 
+--- a/src/qemu/util/qemu-thread-win32.c
++++ b/src/qemu/util/qemu-thread-win32.c
+@@ -134,10 +134,21 @@
+     thread->data = (mode == QEMU_THREAD_DETACHED) ? NULL : data;
+ 
+     return 0;
+ }
+ 
++void qemu_thread_get_self(QemuThread *thread)
++{
++    thread->data = NULL;
++    thread->tid = GetCurrentThreadId();
++}
++
++bool qemu_thread_is_self(QemuThread *thread)
++{
++    return GetCurrentThreadId() == thread->tid;
++}
++
+ HANDLE qemu_thread_get_handle(QemuThread *thread)
+ {
+     QemuThreadData *data;
+     HANDLE handle;
+ 
+--- a/src/uc.c
++++ b/src/uc.c
+@@ -26,10 +26,11 @@
+ #include "qemu/target/riscv/unicorn.h"
+ #include "qemu/target/s390x/unicorn.h"
+ #include "qemu/target/tricore/unicorn.h"
+ 
+ #include "qemu/include/tcg/tcg-apple-jit.h"
++#include "qemu/include/qemu/atomic.h"
+ #include "qemu/include/qemu/queue.h"
+ #include "qemu-common.h"
+ 
+ static void clear_deleted_hooks(uc_engine *uc);
+ static uc_err uc_snapshot(uc_engine *uc);
+@@ -1007,10 +1008,35 @@
+         restore_jit_state(uc);
+         return UC_ERR_WRITE_UNMAPPED;
+     }
+ }
+ 
++// Ask for an exit where the next TB starts. Any thread can call this.
++static void exit_at_next_tb(uc_engine *uc)
++{
++    // Ensure a thread that sees the exit request sees uc->stop_pending.
++    smp_wmb();
++    uc->cpu->exit_request = 1;
++    // Ensure cpu_exec will see the exit request after TCG has exited.
++    smp_wmb();
++    uc->cpu->icount_decr_ptr->u16.high = -1;
++}
++
++// Go on after a hook asked for a stop, but keep one from another thread.
++static void revert_uc_emu_stop(uc_engine *uc)
++{
++    uc->stop_request = false;
++    uc->cpu->exit_request = 0;
++    uc->cpu->tcg_exit_req = 0;
++    uc->cpu->icount_decr_ptr->u16.high = 0;
++    // Pairs with the first smp_wmb in exit_at_next_tb().
++    smp_mb();
++    if (uc->stop_pending) {
++        exit_at_next_tb(uc);
++    }
++}
++
+ #define TIMEOUT_STEP 2 // microseconds
+ static void *_timeout_fn(void *arg)
+ {
+     struct uc_struct *uc = arg;
+     int64_t current_time = get_clock();
+@@ -1186,10 +1212,12 @@
+         break;
+ #endif
+     }
+     uc->skip_sync_pc_on_exit = false;
+     uc->stop_request = false;
++    uc->stop_pending = false;
++    qemu_thread_get_self(&uc->emu_thread);
+ 
+     uc->emu_count = count;
+     // remove count hook if counting isn't necessary
+     if (count <= 0 && uc->count_hook != 0) {
+         uc_hook_del(uc, uc->count_hook);
+@@ -1254,10 +1282,20 @@
+ }
+ 
+ UNICORN_EXPORT
+ uc_err uc_emu_stop(uc_engine *uc)
+ {
++    // Before UC_INIT, whose JIT write-protect bookkeeping is the emulating
++    // thread's.
++    if (uc->init_done && !qemu_thread_is_self(&uc->emu_thread)) {
++        uc->stop_pending = true;
++        if (!uc->emulation_done) {
++            exit_at_next_tb(uc);
++        }
++        return UC_ERR_OK;
++    }
++
+     UC_INIT(uc);
+     uc->stop_request = true;
+     uc_err err = break_translation_loop(uc);
+     restore_jit_state(uc);
+     return err;
