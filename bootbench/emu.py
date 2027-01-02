@@ -27,6 +27,8 @@ import unicorn.arm_const as A
 
 from .cpu import THUMB
 
+# How long a timer waits for a run to end before it asks for the stop again, in seconds.
+ASK_AGAIN = 0.001
 # The stop of the run in progress.
 CURRENT: list[Callable[[], None]] = []
 # Set by `interrupt`: every run ends at once, so its caller can still write what it
@@ -52,6 +54,9 @@ class _Guard:
     kernel does, so a timer stops the run too. `cancel` cannot stop a timer that has
     already fired, so a stop that comes late would land in the caller's next run and
     end it before it starts. The lock lets the timer stop only this run.
+
+    `uc_emu_start` forgets a stop that came just before it, and then the run would
+    never end. So the timer asks again until the run has ended.
     """
 
     def __enter__(self) -> Self:
@@ -68,21 +73,26 @@ class _Guard:
     ) -> None:
         CURRENT.remove(self.expire)
         with self.lock:
-            self.live = False
+            self.ended.set()
         if self.timer is not None:
             self.timer.cancel()
 
     def __init__(self, seconds: float, stop: Callable[[], None]) -> None:
-        self.live = True
+        self.ended = threading.Event()
         self.lock: threading.Lock = threading.Lock()
         self.stop = stop
         self.timer: threading.Timer | None = (
-            threading.Timer(seconds, self.expire) if seconds else None
+            threading.Timer(seconds, self._time_out) if seconds else None
         )
+
+    def _time_out(self) -> None:
+        while not self.ended.is_set():
+            self.expire()
+            self.ended.wait(ASK_AGAIN)
 
     def expire(self) -> None:
         with self.lock:
-            if self.live:
+            if not self.ended.is_set():
                 self.stop()
 
 

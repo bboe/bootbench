@@ -45,6 +45,18 @@ def test_deadline_of_zero_never_ends():
     assert (deadline.left(), deadline.slice(1)) == (0, 1)
 
 
+def test_run_asks_again_for_a_stop_that_was_missed():
+    uc, asked = make_cpu(*LOOP), []
+
+    def stop():
+        asked.append(1)
+        if len(asked) == 3:
+            uc.emu_stop()
+
+    assert emu.run(uc, 0x1000, emu.NOWHERE, 0.01, 0, CODE, stop).stopped
+    assert len(asked) >= 3
+
+
 def test_run_collects_no_garbage_until_it_ends():
     uc, collects = make_cpu(*LOOP), []
     uc.hook_add(
@@ -184,4 +196,4 @@ def test_run_stops_through_the_callers_own_stop():
         uc.emu_stop()
 
     assert emu.run(uc, 0x1000, emu.NOWHERE, 0.05, 0, CODE, stop=stop).end is emu.End.STOPPED
-    assert asked == [1]
+    assert asked
