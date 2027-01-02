@@ -9,7 +9,7 @@ import re
 import struct
 from typing import NamedTuple
 
-from ..cpu import CPSR_I, register
+from ..cpu import register
 from .timer import TimerRegister
 
 # The virtual timer's registers as an MRS or MSR hook names them, (op0, op1,
@@ -26,6 +26,10 @@ MSR, READS = 0xD5100000, 1 << 21
 # #imm` with I among the four bits of `imm`, in the second byte's low nibble, and
 # `msr daif, xN`, with N in the first byte's low five bits.
 UNMASK = re.compile(rb"\xff[\x42\x43\x46\x47\x4a\x4b\x4e\x4f]\x03\xd5|[\x20-\x3f]\x42\x1b\xd5")
+# The ARM instructions that can unmask IRQs, each as a word and the mask that gives it:
+# `msr cpsr, rN` with the control field among those written, `msr cpsr_c, #imm` that
+# leaves I clear, and `cpsie` with I among its bits.
+UNMASK_OPS = ((0xE121F000, 0xFFF1FFF0), (0xE321F000, 0xFFFFFF80), (0xF1080080, 0xFFFDFEA0))
 
 
 class TimerOp(NamedTuple):
@@ -69,6 +73,24 @@ class TimerSite64(NamedTuple):
     reads: bool
 
 
+def _words(word: int, mask: int) -> list[int]:
+    """Every word that `mask` cuts to `word`."""
+    words = [word]
+    for bit in range(32):
+        if not mask >> bit & 1:
+            words += [each | 1 << bit for each in words]
+    return words
+
+
+# Every word that `sites32` looks for. A kernel has millions of words, and a look in a set
+# is ten times as fast as a test of each word against each mask.
+WORDS32 = frozenset(
+    word
+    for op, mask in (*UNMASK_OPS, *((op.word, op.mask) for op in TIMER_OPS))
+    for word in _words(op, mask)
+)
+
+
 def sites32(image: bytes, base: int) -> tuple[dict[int, TimerSite32], tuple[int, ...]]:
     """What a 32-bit kernel's `image` at `base` holds, by address.
 
@@ -78,6 +100,8 @@ def sites32(image: bytes, base: int) -> tuple[dict[int, TimerSite32], tuple[int,
     timer: dict[int, TimerSite32] = {}
     unmasks: list[int] = []
     for i, (word,) in enumerate(struct.iter_unpack("<I", image[: len(image) // 4 * 4])):
+        if word not in WORDS32:
+            continue
         at = base + 4 * i
         if unmasks32(word):
             unmasks.append(at + 4)
@@ -92,14 +116,15 @@ def sites32(image: bytes, base: int) -> tuple[dict[int, TimerSite32], tuple[int,
 
 def timer_sites64(image: bytes, base: int) -> tuple[TimerSite64, ...]:
     """Each access to the virtual timer in a 64-bit kernel's `image` at `base`."""
-    reads = {}
+    reads: dict[int, bool] = {}
     for op0, op1, crn, crm, op2 in TIMER_REGS:
         word = MSR | (op0 - 2) << 19 | op1 << 16 | crn << 12 | crm << 8 | op2 << 5
-        reads[word], reads[word | READS] = False, True
+        for rt in range(32):
+            reads[word | rt], reads[word | rt | READS] = False, True
     return tuple(
-        TimerSite64(base + 4 * i, reads[word & ~0x1F])
+        TimerSite64(base + 4 * i, reads[word])
         for i, (word,) in enumerate(struct.iter_unpack("<I", image[: len(image) // 4 * 4]))
-        if word & ~0x1F in reads
+        if word in reads
     )
 
 
@@ -109,13 +134,5 @@ def unmask_sites64(image: bytes, base: int) -> tuple[int, ...]:
 
 
 def unmasks32(word: int) -> bool:
-    """Whether an ARM instruction can unmask IRQs.
-
-    `msr cpsr_c, rN` or any `msr cpsr` that writes the control field, an `msr
-    cpsr_c, #imm` that leaves I clear, and `cpsie` with I among its bits.
-    """
-    if word & 0xFFB0FFF0 == 0xE120F000 and word >> 16 & 1 and not word >> 22 & 1:
-        return True
-    if word & 0xFFFFFF00 == 0xE321F000 and not word & CPSR_I:
-        return True
-    return word & 0xFFFDFE20 == 0xF1080000 and bool(word & CPSR_I)
+    """Whether an ARM instruction can unmask IRQs."""
+    return any(word & mask == op for op, mask in UNMASK_OPS)
